@@ -1,0 +1,14 @@
+{
+  "game.title": "Surface Day: Bunker Dynasty",
+  "intro.tagline": "6 people. 1 door. The surface will heal, in time.",
+  "dial.title": "Surface dose",
+  "dial.nextHalving": "Next halving {time}",
+  "dial.year": "Year {year}",
+  "dial.gaugeLabel": "Surface dose gauge: {dose}",
+  "threshold.ring1": "Ring 1 opens at {dose}",
+  "threshold.ring2": "Ring 2 opens at {dose}",
+  "threshold.ring3": "Ring 3 opens at {dose}",
+  "threshold.surfaceDay": "Surface Day possible at {dose}",
+  "threshold.none": "The surface is safe",
+  "build.label": "Foundations preview · M0"
+}

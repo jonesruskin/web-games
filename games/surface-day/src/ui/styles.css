@@ -1,0 +1,185 @@
+/* Surface Day UI. Palette: GDD Section 18. Sizes scale with the viewport so the
+   same layout is readable at 800×450 (14px+ body text) up to 1920×1080. */
+:root {
+  --ink: #1f4e5a;
+  --warning: #d9483b;
+  --paper: #f2e8d5;
+  --paper-deep: #e7d9bd;
+  --healing: #6a994e;
+  --riso-red: rgba(217, 72, 59, 0.45);
+  font-size: clamp(14px, min(3.2vh, 2.2vw), 22px);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: "Trebuchet MS", "Segoe UI", "Helvetica Neue", Arial, system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: manipulation;
+}
+
+#scene,
+#ui {
+  position: fixed;
+  inset: 0;
+}
+
+#scene canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.hud {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+/* The dial sits in the right half; the shelter cutaway fills the left half. */
+.hud-right {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 52%;
+  right: 3%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.9em;
+}
+
+.dial-card {
+  width: min(100%, 19em);
+  padding: 0.8em 1.1em 1em;
+  background: var(--paper);
+  border: 0.14em solid var(--ink);
+  border-radius: 0.6em;
+  box-shadow: 0.3em 0.3em 0 var(--riso-red);
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.dial-title {
+  margin: 0;
+  font-size: 1em;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.dial-face {
+  position: relative;
+  margin: 0.2em auto 0;
+  width: 100%;
+}
+
+.gauge {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.gauge-track {
+  fill: none;
+  stroke: var(--paper-deep);
+  stroke-width: 12;
+  stroke-linecap: round;
+}
+
+.gauge-healed {
+  fill: none;
+  stroke: var(--healing);
+  stroke-width: 12;
+  stroke-linecap: round;
+}
+
+.gauge-healed--early {
+  stroke: var(--warning);
+  stroke-opacity: 0.35;
+}
+
+.gauge-tick {
+  stroke: var(--ink);
+  stroke-width: 2.5;
+  stroke-linecap: round;
+}
+
+.gauge-needle {
+  stroke: var(--warning);
+  stroke-width: 5;
+  stroke-linecap: round;
+}
+
+.gauge-needle-shadow {
+  stroke: var(--ink);
+  stroke-opacity: 0.35;
+  stroke-width: 5;
+  stroke-linecap: round;
+}
+
+.dial-dose {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  font-size: 2.9em;
+  font-weight: 700;
+  line-height: 1;
+  text-shadow: 0.05em 0.035em 0 var(--riso-red);
+}
+
+.dial-row {
+  margin-top: 0.55em;
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  column-gap: 0.45em;
+  font-size: 1em;
+  white-space: nowrap;
+}
+
+.dial-sep {
+  color: var(--warning);
+  font-weight: 700;
+}
+
+.dial-threshold {
+  margin-top: 0.35em;
+  font-size: 1em;
+  font-weight: 700;
+  color: var(--warning);
+}
+
+.tagline {
+  margin: 0;
+  max-width: 22em;
+  font-size: 1em;
+  font-style: italic;
+  text-align: center;
+  line-height: 1.35;
+}
+
+.build-label {
+  position: absolute;
+  left: 1em;
+  bottom: 0.7em;
+  margin: 0;
+  padding: 0.15em 0.6em;
+  font-size: 1em;
+  background: var(--paper);
+  border: 0.1em solid var(--ink);
+  border-radius: 1em;
+  opacity: 0.85;
+}
