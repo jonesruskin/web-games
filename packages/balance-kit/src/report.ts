@@ -139,9 +139,9 @@ export function renderHtml(r: Report): string {
   const colors = ["#1f4e5a", "#d9483b", "#6a994e", "#e9b44c"];
   const maxX = Math.max(
     1,
-    ...r.milestones.flatMap((m) => [m.all.p90 ?? 0, m.target ?? 0]),
+    ...r.milestones.flatMap((m) => [m.all.p90 ?? 0, m.target ?? 0, ...Object.values(m.byStyle).map((p) => p.p90 ?? 0)]),
   );
-  const scale = (v: number) => `${((v / maxX) * 100).toFixed(2)}%`;
+  const scale = (v: number) => `${((Math.min(v, maxX) / maxX) * 100).toFixed(2)}%`;
   const rows = r.milestones
     .map((m) => {
       const target = m.target !== undefined ? `<span class="target" style="left:${scale(m.target)}" title="target"></span>` : "";
@@ -184,10 +184,10 @@ main{max-width:980px;margin:0 auto;padding:28px 20px 60px}h1{font-size:30px;line
 .meta{opacity:.75;margin:0 0 18px}.legend{display:flex;gap:16px;flex-wrap:wrap;margin:8px 0 16px}.legend i{display:inline-block;width:14px;height:10px;border-radius:2px;margin-right:6px}
 .ms{border-top:1px solid var(--line);padding:12px 0}.ms h3{margin:0 0 8px;font-size:16px}.ms small{font-weight:400;opacity:.7}
 .bars{position:relative}.bar-row{display:grid;grid-template-columns:90px minmax(0,1fr) 120px;gap:10px;align-items:center;height:24px}
-.track{position:relative;height:10px;background:var(--line);border-radius:5px}.range{position:absolute;top:0;height:10px;border-radius:5px;opacity:.75}
+.track{position:relative;height:10px;background:var(--line);border-radius:5px;overflow:visible;margin-right:4px}.range{position:absolute;top:0;height:10px;border-radius:5px;opacity:.75}
 .mid{position:absolute;top:-4px;width:3px;height:18px;background:var(--ink)}.target{position:absolute;top:-5px;bottom:-5px;width:2px;background:#d9483b;z-index:1}
 .num{font-variant-numeric:tabular-nums;text-align:right}.none{opacity:.6;font-style:italic}.who{font-size:14px}
-table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}td,th{padding:6px 8px;border-bottom:1px solid var(--line);text-align:right}td:first-child,th:first-child{text-align:left}
+table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}.scroll{overflow-x:auto}td{white-space:nowrap}td:first-child{white-space:normal;min-width:9em}td,th{padding:6px 8px;border-bottom:1px solid var(--line);text-align:right}td:first-child,th:first-child{text-align:left}
 figure{margin:16px 0}figcaption{font-size:14px;margin-bottom:4px}svg{width:100%;height:160px;background:color-mix(in srgb,var(--line) 35%,transparent);border-radius:6px}.axis{display:flex;justify-content:space-between;font-size:13px;opacity:.7}
 @media(max-width:600px){.bar-row{grid-template-columns:70px minmax(0,1fr) 90px}}
 </style></head><body><main>
@@ -195,7 +195,7 @@ figure{margin:16px 0}figcaption{font-size:14px;margin-bottom:4px}svg{width:100%;
 <p class="meta">${r.players.toLocaleString("en")} simulated players · ${esc(Object.entries(r.settings).map(([k, v]) => `${k} ${v}`).join(" · "))} · ${esc(r.generatedAt.slice(0, 16).replace("T", " "))} UTC</p>
 <div class="legend">${legend}<span><i style="background:#d9483b;width:3px"></i>GDD target</span></div>
 <h2>Pacing milestones (${esc(r.unit)}): bar = p10–p90, tick = median</h2>${rows}
-<h2>Run health (median per style; p10–p90 overall)</h2><table><thead><tr><th>Metric</th>${r.styles.map((s) => `<th>${esc(s)}</th>`).join("")}<th>p10 – p90</th></tr></thead><tbody>${metricRows}</tbody></table>
+<h2>Run health (median per style; p10–p90 overall)</h2><div class="scroll"><table><thead><tr><th>Metric</th>${r.styles.map((s) => `<th>${esc(s)}</th>`).join("")}<th>p10 – p90</th></tr></thead><tbody>${metricRows}</tbody></table></div>
 <h2>Over time</h2>${charts}
 </main></body></html>`;
 }

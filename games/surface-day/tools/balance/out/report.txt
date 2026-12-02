@@ -1,4 +1,4 @@
-Surface Day pacing — M1 harness — 1200 players (greedy, cautious, random)
+Surface Day pacing — M1 harness — 10000 players (greedy, cautious, random)
 
 Milestone (minutes of active play)        Target           p10     p50     p90   reached
 First halving                             40 s             0.7     0.7     0.7      100%
@@ -11,25 +11,25 @@ Ring 2 opens                              ~37 min         37.3    37.3    37.3  
 Handover 1 (year 25)                      ~37 min         36.7    36.7    36.7      100%
 
 Metric                                                     p10     p50     p90
-Population at the end                                      2.0     8.0    17.0
+Population at the end                                      2.0     9.0    17.0
 Births                                                     2.0     8.0    17.0
 Passed in old age                                          5.0     6.0     6.0
 Lost to the storm                                          0.0     0.0     0.0
 Illnesses from shortages                                   0.0     0.0    13.0
-Minutes with food or water at zero                         0.0     0.0    43.9
-Average morale at the end                                  0.0    70.0    77.0
-Rooms at the end                                           8.0    11.0    12.0
+Minutes with food or water at zero                         0.0     0.0    44.0
+Average morale at the end                                  0.0    70.0    77.3
+Rooms at the end                                           8.0    12.0    12.0
 Floors at the end                                          3.0     4.0     4.0
 Expeditions                                               12.0    28.0    30.0
-Scrap from expeditions                                   529.9  1187.0  1356.1
-Knowledge banked                                         107.9   120.4   132.9
+Scrap from expeditions                                   520.0  1188.0  1353.0
+Knowledge banked                                         108.0   120.4   132.7
 
 Median by style (milestones):
   First halving: greedy 0.7 (100%) · cautious 0.7 (100%) · random 0.7 (100%)
   First birth reveal: greedy 1.6 (100%) · cautious 1.6 (100%) · random 1.6 (100%)
   Ring 1 opens: greedy 5.2 (100%) · cautious 5.2 (100%) · random 5.2 (100%)
-  First expedition sets out: greedy 5.2 (100%) · cautious 5.2 (100%) · random 8.9 (100%)
+  First expedition sets out: greedy 5.2 (100%) · cautious 5.2 (100%) · random 8.6 (100%)
   First child of the shelter comes of age: greedy 25.6 (100%) · cautious 25.6 (100%) · random 25.6 (100%)
-  Shelter reaches 10 people: greedy 36.4 (94%) · cautious 38.6 (78%) · random 42.3 (3%)
+  Shelter reaches 10 people: greedy 36.3 (94%) · cautious 38.8 (80%) · random 42.3 (2%)
   Ring 2 opens: greedy 37.3 (100%) · cautious 37.3 (100%) · random 37.3 (100%)
   Handover 1 (year 25): greedy 36.7 (100%) · cautious 36.7 (100%) · random 36.7 (100%)
