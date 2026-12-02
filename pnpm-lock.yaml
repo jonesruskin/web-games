@@ -48,11 +48,21 @@ importers:
       '@playwright/test':
         specifier: 1.63.0
         version: 1.63.0
+      '@studio/balance-kit':
+        specifier: workspace:*
+        version: link:../../packages/balance-kit
+      '@types/node':
+        specifier: ^22.20.7
+        version: 22.20.7
       vite:
         specifier: ^8.0.0
         version: 8.4.0(@types/node@22.20.7)
 
-  packages/balance-kit: {}
+  packages/balance-kit:
+    dependencies:
+      '@studio/core':
+        specifier: workspace:*
+        version: link:../core
 
   packages/core: {}
 
