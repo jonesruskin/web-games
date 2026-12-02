@@ -4,7 +4,10 @@
  */
 import type { DoseThreshold } from "./balance";
 
-export type RoomId = "airlock" | "quarters" | "hydroponics" | "water" | "generator";
+import type { RoomType } from "./rooms";
+
+/** Room types in the starting shelter. */
+export type RoomId = Extract<RoomType, "airlock" | "quarters" | "hydroponics" | "water" | "generator">;
 
 /** Rows are floors (top first), columns left to right. `null` = not dug yet. */
 export const START_LAYOUT: readonly (readonly (RoomId | null)[])[] = [

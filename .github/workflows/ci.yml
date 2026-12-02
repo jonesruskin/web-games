@@ -38,6 +38,17 @@ jobs:
       - name: Unit tests (every package and game)
         run: pnpm test
 
+      - name: Surface Day balancing harness (quick run, 600 players)
+        run: pnpm --filter surface-day balance --players 600
+
+      - name: Upload pacing report
+        uses: actions/upload-artifact@v4
+        with:
+          name: surface-day-pacing-report
+          path: games/surface-day/tools/balance/out/
+          if-no-files-found: error
+          retention-days: 30
+
       - name: Build Surface Day
         run: pnpm --filter surface-day build
 

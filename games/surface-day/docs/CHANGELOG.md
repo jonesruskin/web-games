@@ -2,6 +2,15 @@
 
 Newest entry first.
 
+## 0.3.0 — M1 Simulation and harness (2026-12-02)
+
+- The game's engine: resources, power, morale, shortages and illness, ageing and passing, pairing and births, building, digging, upgrades, festivals and a core expedition loop. All of it is pure, deterministic code with every number in `balance.ts`.
+- The opening's birth reveal is now simulated: Ana and Theo's daughter Iris (Steady Hands, Scholar, Spark) arrives at 1:37.
+- Saves now store the whole shelter (format v2), and M0 saves upgrade automatically.
+- New `@studio/balance-kit` package and a Surface Day harness that plays 10,000 simulated players in about 1.5 minutes. Early pacing matches every GDD Section 4 target.
+- Tuning from the harness: fertility ages 18–45 and conception 1.0 per year (the GDD values made the family line die out), and boosts above morale 70 fade by 1 a minute.
+- CI now runs the harness and attaches a pacing report to every build.
+
 ## 0.2.0 — M0 owner feedback round 1 (2026-12-02)
 
 - Cold open: the Long Hour story in three one-line captions, then the blast door slams shut ("6 people. 1 door. The surface will heal, in time."). Tap to skip; new runs only.

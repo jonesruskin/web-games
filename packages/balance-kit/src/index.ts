@@ -1,7 +1,16 @@
 /**
- * @studio/balance-kit — placeholder.
- *
- * Built in Surface Day milestone M1. See README.md for what will live here.
- * Intentionally empty: no shared abstractions before a game needs them.
+ * @studio/balance-kit — headless balancing harnesses for any game whose simulation
+ * can be stepped without a browser. Contains no game names, rules or numbers.
  */
-export {};
+export { playPlayer, type Bot, type HeadlessSim, type PlayerResult, type PlayerSpec, type Probe } from "./player";
+export { makeJobs, runParallel, runSerial, seedFor, serveWorker, type Job, type RunOptions } from "./runner";
+export {
+  percentiles,
+  renderHtml,
+  renderText,
+  summarize,
+  type MilestoneSpec,
+  type Percentiles,
+  type Report,
+  type SummarizeOptions,
+} from "./report";

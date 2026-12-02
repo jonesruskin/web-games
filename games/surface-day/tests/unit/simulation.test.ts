@@ -62,6 +62,28 @@ describe("Simulation determinism — 60, 144 and 165 Hz (GDD Section 20)", () =>
   });
 });
 
+describe("Simulation determinism with commands", () => {
+  function scripted(seed: number) {
+    const sim = Simulation.create(seed);
+    const ids = sim.state.dwellers.map((d) => d.id);
+    for (let i = 0; i < 20 * 600; i++) {
+      if (i === 700) sim.command({ type: "build", room: "storage", floor: 1, col: 2 });
+      if (i === 900) sim.command({ type: "introduce", a: ids[2]!, b: ids[3]! });
+      if (i === 3200) sim.command({ type: "expedition", ring: "ring1", members: [ids[5]!] });
+      sim.step();
+    }
+    return sim;
+  }
+
+  it("gives the same state for the same seed and commands", () => {
+    expect(scripted(11).save()).toEqual(scripted(11).save());
+  });
+
+  it("diverges for different seeds", () => {
+    expect(scripted(11).save()).not.toEqual(scripted(12).save());
+  });
+});
+
 describe("Simulation save state", () => {
   it("restores exactly, including the random number sequence", () => {
     const a = Simulation.create(77);
