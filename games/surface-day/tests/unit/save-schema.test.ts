@@ -13,7 +13,7 @@ describe("Surface Day save schema", () => {
     const v4 = Simulation.create(5).save() as unknown as Record<string, unknown> & { rooms: Record<string, unknown>[]; dwellers: Record<string, unknown>[] };
     const { combo: _c, missionsClaimed: _m, sweep: _s, airlockReadyTick: _a, ...v3 } = v4;
     const v3state = { ...v3, rooms: v4.rooms.map(({ charge: _x, ...r }) => r), expedition: { ring: "ring1", members: [1], doseAtDeparture: 200, ticksLeft: 5 }, suits: 2 };
-    (v3state.dwellers as Record<string, unknown>[])[0]!.away = true;
+    (v3state.dwellers)[0]!.away = true;
     const out = saveMigrator.migrate({ version: 3, savedAt: 1, data: v3state });
     expect(out.version).toBe(4);
     expect(out.data.rooms.every((r) => r.charge > 0)).toBe(true);

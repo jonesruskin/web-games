@@ -42,7 +42,7 @@ export function WorldLabels({ sim, snap, ui, a }: { sim: Simulation; snap: SimSn
           return [
             <span key={room.id} class="room-label" data-testid={`room-label-${room.type}`} style={{ left: `${r.x + L.rem * 0.3}px`, top: `${r.y + L.rem * 0.25}px`, maxWidth: `${r.w - L.rem * 0.6}px` }}>
               {t(`room.${room.type}`)}
-              {room.level > 1 && <em class="pips">{"•".repeat(room.level)}</em>}
+              {room.level > 1 && <em class="pips">{`L${room.level}`}</em>}
             </span>,
             showCount ? (
               <span key={`${room.id}-n`} class={n === 0 ? "room-count room-count--empty" : "room-count"} style={{ left: `${r.x + L.rem * 0.3}px`, top: `${r.y + L.rem * 1.75}px` }}>

@@ -6,7 +6,7 @@ import type { Actions, PanelId } from "./model";
 const BUTTONS: readonly PanelId[] = ["build", "family", "surface", "archive"];
 
 /** The bottom bar (GDD Section 18): Build, Family, Surface, Archive, plus the next goal. */
-export function BottomBar({ a, open, snap, population, banner }: { a: Actions; open: PanelId | null; snap: SimSnapshot; population: number; banner: string | null }) {
+export function BottomBar({ a, open, snap, population, banner, suitsReady }: { a: Actions; open: PanelId | null; snap: SimSnapshot; population: number; banner: string | null; suitsReady: boolean }) {
   const next = snap.nextThreshold;
   const goal = a.t(`goal.short.${next ? next.id : "none"}`);
   return (
@@ -39,6 +39,7 @@ export function BottomBar({ a, open, snap, population, banner }: { a: Actions; o
             <Icon name={id} size={20} />
             <span>{a.t(`bar.${id}`)}</span>
             {id === "family" && <em class="badge">{population}</em>}
+            {id === "surface" && suitsReady && <em class="badge badge--go" data-testid="suits-ready" aria-hidden="true" />}
           </button>
         ))}
       </div>

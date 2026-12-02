@@ -4,7 +4,10 @@ import { DwellerCard } from "./DwellerCard";
 import { useStore } from "./hooks";
 import { Intro } from "./Intro";
 import type { Actions, UiState } from "./model";
+import { BirthReveal } from "./BirthReveal";
+import { Missions } from "./Missions";
 import { Moments } from "./Moments";
+import { SweepResult, SweepView } from "./Sweep";
 import { ArchivePanel } from "./panels/ArchivePanel";
 import { BuildPanel } from "./panels/BuildPanel";
 import { FamilyPanel } from "./panels/FamilyPanel";
@@ -28,7 +31,8 @@ export function App({ sim, snapshots, ui: uiStore, actions: a }: AppProps) {
   const playing = ui.introStep < 0;
   const dweller = s.dwellers.find((d) => d.id === ui.selectedDweller);
   const room = s.rooms.find((r) => r.id === ui.selectedRoom);
-  const hintText = ui.hint === "tapMira" ? a.t("hint.tapDweller") : ui.hint === "drag" ? a.t("hint.drag") : ui.hint === "build" ? a.t("hint.build") : null;
+  const first = s.missionsClaimed.length === 0 ? "m01" : s.missionsClaimed.length === 1 ? "m02" : s.missionsClaimed.length === 2 ? "m03" : null;
+  const hintText = first && !ui.panel && ui.introStep < 0 ? a.t(`hint.${first}`) : null;
   const banner =
     ui.mode === "build" && ui.buildType
       ? a.t("build.placing", { room: a.t(`room.${ui.buildType}`) })
@@ -41,11 +45,17 @@ export function App({ sim, snapshots, ui: uiStore, actions: a }: AppProps) {
         <WorldLabels sim={sim} snap={snap} ui={ui} a={a} />
         <TopBar sim={sim} snap={snap} a={a} />
         {hintText && !banner && (
-          <p class="hint" data-testid="hint" style={{ top: `${ui.layout.topBarH + 8}px` }}>
+          <p class="hint" data-testid="hint" style={{ top: `${ui.layout.topBarH + ui.layout.groundY + 6}px` }}>
             {hintText}
           </p>
         )}
+        <Missions sim={sim} a={a} />
         <Moments sim={sim} moments={ui.moments} a={a} />
+        {ui.combo.n >= 2 && ui.combo.until > performance.now() && (
+          <p class="combo" data-testid="combo" key={ui.combo.n}>
+            {a.t("combo", { n: (Math.round(Math.min(2, 1 + ui.combo.n * 0.1) * 10) / 10).toFixed(1) })}
+          </p>
+        )}
         {ui.panel === "build" && <BuildPanel sim={sim} a={a} />}
         {ui.panel === "family" && <FamilyPanel sim={sim} ui={ui} a={a} />}
         {ui.panel === "surface" && <SurfacePanel sim={sim} snap={snap} ui={ui} a={a} />}
@@ -56,7 +66,10 @@ export function App({ sim, snapshots, ui: uiStore, actions: a }: AppProps) {
             {ui.toast.text}
           </p>
         )}
-        <BottomBar a={a} open={ui.panel} snap={snap} population={s.dwellers.length} banner={banner} />
+        <BottomBar a={a} open={ui.panel} snap={snap} population={s.dwellers.length} banner={banner} suitsReady={!s.sweep && s.tick >= s.airlockReadyTick} />
+        {s.sweep && <SweepView sim={sim} a={a} />}
+        {ui.sweepResult && !s.sweep && <SweepResult sim={sim} result={ui.sweepResult} a={a} />}
+        {ui.reveal !== null && !s.sweep && !ui.sweepResult && <BirthReveal sim={sim} id={ui.reveal} a={a} />}
       </div>
       {!playing && <Intro step={ui.introStep} t={a.t} onTap={a.introTap} />}
     </div>

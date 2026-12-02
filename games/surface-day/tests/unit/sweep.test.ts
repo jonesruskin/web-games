@@ -17,7 +17,7 @@ function start(seed = 1, zone: "stacks" | "ring1" = "stacks", who = "kit") {
 function searchSafely(sim: ReturnType<typeof fresh>["sim"], s: SimState): number {
   let n = 0;
   for (let guard = 0; guard < 40 && s.sweep; guard++) {
-    const run = s.sweep as SweepRun;
+    const run = s.sweep;
     const next = run.tiles.findIndex((t, i) => t.kind === "find" && canReveal(run, i));
     if (next < 0) break;
     sim.command({ type: "reveal", tile: next });

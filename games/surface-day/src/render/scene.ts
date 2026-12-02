@@ -1,10 +1,11 @@
-import { Application, Container, type FederatedPointerEvent, Graphics, GraphicsContext, Rectangle, Texture, TilingSprite } from "pixi.js";
+import { Application, Container, type FederatedPointerEvent, Graphics, GraphicsContext, Rectangle, Text, Texture, TilingSprite } from "pixi.js";
 // Lets PixiJS run on pages whose security policy forbids eval (embedded or sandboxed portals).
 import "pixi.js/unsafe-eval";
 import { BALANCE } from "../content/balance";
 import type { RoomType } from "../content/rooms";
 import { RINGS } from "../content/shelter";
 import { isChild, isElder, isReady, workerSlots } from "../sim/queries";
+import { rushResource } from "../sim/rush";
 import type { Simulation, SimSnapshot } from "../sim/simulation";
 import type { Dweller, Room, SimState } from "../sim/state";
 import { gaugePosition } from "../ui/gauge";
@@ -26,6 +27,8 @@ const SHIRTS = [0xd9483b, 0x3e7a86, 0xb8694f, 0x2f6470, 0xc9573f, 0x5f8e94];
 const DOOR_SLAM_SECONDS = 0.16;
 const SHAKE_SECONDS = 0.45;
 const DRAG_START_PX = 8;
+/** Holding a dweller this long opens their card; a quick tap acts on the room. */
+const LONG_PRESS_MS = 420;
 const CHILD_SCALE = 0.68;
 
 export type SceneMode = "normal" | "build" | "assign";
@@ -41,7 +44,9 @@ export interface SceneView {
 
 export interface SceneEvents {
   readonly onDwellerTap: (id: number) => void;
-  readonly onRoomTap: (id: number) => void;
+  readonly onRoomTap: (id: number, screenX: number, screenY: number) => void;
+  /** Holding a room opens its card. */
+  readonly onRoomHold: (id: number) => void;
   readonly onCellTap: (floor: number, col: number) => void;
   readonly onDigTap: () => void;
   readonly onDrop: (dweller: number, room: number | null) => void;
@@ -67,6 +72,28 @@ interface Walker {
   target: number;
   pause: number;
   phase: number;
+}
+
+interface Particle {
+  readonly g: Graphics;
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+  t: number;
+  readonly dur: number;
+  readonly arc: number;
+  readonly onArrive?: () => void;
+  readonly fly: boolean;
+  vx: number;
+  vy: number;
+}
+
+interface Popup {
+  readonly text: Text;
+  t: number;
+  readonly dur: number;
+  readonly y0: number;
 }
 
 type RoomFx =
@@ -111,6 +138,11 @@ export class ShelterScene {
   private readonly door = new Graphics();
   private readonly people = new Container();
   private readonly marks = new Graphics();
+  private readonly screenFx = new Container();
+  private particles: Particle[] = [];
+  private popups: Popup[] = [];
+  private shakeT = 0;
+  private shakeAmp = 0;
   private grain: TilingSprite | null = null;
   private layout: SceneLayout;
   private walkers = new Map<number, Walker>();
@@ -126,7 +158,8 @@ export class ShelterScene {
   private screenW = 1;
   private screenH = 1;
   // Pointer state.
-  private press: { kind: "dweller"; id: number; x: number; y: number; dragging: boolean } | { kind: "world"; x: number; y: number; scroll0: number; moved: boolean } | null = null;
+  private press: { kind: "dweller"; id: number; x: number; y: number; dragging: boolean; at: number } | { kind: "world"; x: number; y: number; scroll0: number; moved: boolean; held: boolean } | null = null;
+  private longPressTimer = 0;
 
   private constructor(
     private readonly app: Application,
@@ -137,6 +170,8 @@ export class ShelterScene {
     this.staticLayer.addChild(this.ground, this.misprint, this.ink);
     this.world.addChild(this.skyLayer, this.ash, this.staticLayer, this.fx, this.overlay, this.door, this.people, this.marks);
     app.stage.addChild(this.world);
+    this.screenFx.eventMode = "none";
+    app.stage.addChild(this.screenFx);
     this.layout = computeLayout(1, 1);
   }
 
@@ -187,6 +222,100 @@ export class ShelterScene {
     return { x: r.x + r.w / 2, y: this.layout.topBarH + r.y + r.h / 2 - this.scroll };
   }
 
+  // ───────────────────────── juice ─────────────────────────
+
+  /** A number floating up from a screen point ("+1.9"). */
+  popup(x: number, y: number, label: string, color: number, big = false): void {
+    const text = new Text({
+      text: label,
+      style: {
+        fontFamily: "Trebuchet MS, Segoe UI, Arial, sans-serif",
+        fontSize: Math.round(this.layout.rem * (big ? 1.7 : 1.35)),
+        fontWeight: "700",
+        fill: color,
+        stroke: { color: PALETTE.paper, width: 5 },
+      },
+      resolution: Math.min(globalThis.devicePixelRatio || 1, 2),
+    });
+    text.anchor.set(0.5);
+    text.position.set(x, y);
+    this.screenFx.addChild(text);
+    this.popups.push({ text, t: 0, dur: big ? 1.4 : 0.9, y0: y });
+  }
+
+  /**
+   * A burst of particles from a screen point. With a target, they fly there (to a
+   * top-bar counter) and call onArrive when the first one lands.
+   */
+  burst(x: number, y: number, color: number, count: number, target?: { x: number; y: number }, onArrive?: () => void): void {
+    const L = this.layout;
+    for (let i = 0; i < count; i++) {
+      const g = new Graphics().circle(0, 0, L.rem * (0.18 + Math.random() * 0.14)).fill(color).stroke({ width: 1.5, color: PALETTE.ink, alpha: 0.6 });
+      g.position.set(x, y);
+      this.screenFx.addChild(g);
+      const a = Math.random() * Math.PI * 2;
+      const speed = L.rem * (3 + Math.random() * 5);
+      this.particles.push({
+        g,
+        x0: x,
+        y0: y,
+        x1: target?.x ?? x,
+        y1: target?.y ?? y,
+        t: -i * 0.03,
+        dur: target ? 0.55 + Math.random() * 0.2 : 0.6 + Math.random() * 0.3,
+        arc: (Math.random() - 0.5) * L.rem * 6,
+        onArrive: i === 0 ? onArrive : undefined,
+        fly: !!target,
+        vx: Math.cos(a) * speed,
+        vy: Math.sin(a) * speed - L.rem * 3,
+      });
+    }
+  }
+
+  shake(amount: number, seconds = 0.3): void {
+    this.shakeAmp = Math.max(this.shakeAmp, amount * this.layout.rem);
+    this.shakeT = Math.max(this.shakeT, seconds);
+  }
+
+  private animateJuice(dt: number): void {
+    for (const p of this.particles) {
+      p.t += dt;
+      if (p.t < 0) continue;
+      const k = Math.min(1, p.t / p.dur);
+      if (p.fly) {
+        const e = k * k * (3 - 2 * k);
+        const mx = (p.x0 + p.x1) / 2 + p.arc;
+        const my = Math.min(p.y0, p.y1) - this.layout.rem * 3;
+        const ix = (1 - e) * (1 - e) * p.x0 + 2 * (1 - e) * e * mx + e * e * p.x1;
+        const iy = (1 - e) * (1 - e) * p.y0 + 2 * (1 - e) * e * my + e * e * p.y1;
+        p.g.position.set(ix, iy);
+        p.g.scale.set(1 - k * 0.4);
+      } else {
+        p.vy += this.layout.rem * 14 * dt;
+        p.g.position.set(p.g.x + p.vx * dt, p.g.y + p.vy * dt);
+        p.g.alpha = 1 - k;
+      }
+      if (k >= 1 && p.onArrive) p.onArrive();
+    }
+    this.particles = this.particles.filter((p) => {
+      if (p.t < p.dur) return true;
+      p.g.destroy();
+      return false;
+    });
+    for (const p of this.popups) {
+      p.t += dt;
+      const k = Math.min(1, p.t / p.dur);
+      p.text.y = p.y0 - k * this.layout.rem * 2.6;
+      p.text.alpha = k < 0.6 ? 1 : 1 - (k - 0.6) / 0.4;
+      p.text.scale.set(k < 0.15 ? 0.6 + (k / 0.15) * 0.5 : 1.1 - Math.min(0.1, (k - 0.15) * 0.3));
+    }
+    this.popups = this.popups.filter((p) => {
+      if (p.t < p.dur) return true;
+      p.text.destroy();
+      return false;
+    });
+  }
+
   /** Scroll so the dig strip under the shelter is in view. */
   revealDigRow(): void {
     this.scrollTo(this.layout.maxScroll);
@@ -207,7 +336,17 @@ export class ShelterScene {
     stage.hitArea = this.app.screen;
     stage.on("pointerdown", (e: FederatedPointerEvent) => {
       if (this.press) return;
-      this.press = { kind: "world", x: e.global.x, y: e.global.y, scroll0: this.scroll, moved: false };
+      const press = { kind: "world" as const, x: e.global.x, y: e.global.y, scroll0: this.scroll, moved: false, held: false };
+      this.press = press;
+      window.clearTimeout(this.longPressTimer);
+      this.longPressTimer = window.setTimeout(() => {
+        if (this.press !== press || press.moved) return;
+        const room = this.roomAtScreen(press.x, press.y);
+        if (room) {
+          press.held = true;
+          this.o.onRoomHold(room.id);
+        }
+      }, LONG_PRESS_MS);
     });
     stage.on("globalpointermove", (e: FederatedPointerEvent) => {
       const p = this.press;
@@ -215,10 +354,16 @@ export class ShelterScene {
       const dx = e.global.x - p.x;
       const dy = e.global.y - p.y;
       if (p.kind === "world") {
-        if (!p.moved && Math.hypot(dx, dy) > DRAG_START_PX) p.moved = true;
+        if (!p.moved && Math.hypot(dx, dy) > DRAG_START_PX) {
+          p.moved = true;
+          window.clearTimeout(this.longPressTimer);
+        }
         if (p.moved) this.scrollTo(p.scroll0 - dy);
       } else {
-        if (!p.dragging && Math.hypot(dx, dy) > DRAG_START_PX) p.dragging = true;
+        if (!p.dragging && Math.hypot(dx, dy) > DRAG_START_PX) {
+          p.dragging = true;
+          window.clearTimeout(this.longPressTimer);
+        }
         if (p.dragging) {
           const w = this.walkers.get(p.id);
           if (w) {
@@ -233,10 +378,12 @@ export class ShelterScene {
       this.press = null;
       if (!p) return;
       if (p.kind === "dweller") {
+        window.clearTimeout(this.longPressTimer);
         const w = this.walkers.get(p.id);
         if (w) w.view.alpha = 1;
         if (!p.dragging) {
-          this.o.onDwellerTap(p.id);
+          // A long press already opened the card; a quick tap acts on the room underneath.
+          if (performance.now() - p.at < LONG_PRESS_MS) this.tapWorld(e.global.x, e.global.y);
           return;
         }
         const room = this.roomAtScreen(e.global.x, e.global.y);
@@ -244,7 +391,8 @@ export class ShelterScene {
         this.o.onDrop(p.id, room?.id ?? null);
         return;
       }
-      if (p.moved) return;
+      window.clearTimeout(this.longPressTimer);
+      if (p.moved || p.held) return;
       this.tapWorld(e.global.x, e.global.y);
     };
     stage.on("pointerup", release);
@@ -281,7 +429,7 @@ export class ShelterScene {
     const cell = cellAt(this.layout, p.x, p.y);
     if (cell) {
       const room = this.state.rooms.find((r) => r.floor === cell.floor && r.col === cell.col);
-      if (room) this.o.onRoomTap(room.id);
+      if (room) this.o.onRoomTap(room.id, sx, sy);
       else this.o.onCellTap(cell.floor, cell.col);
       return;
     }
@@ -629,12 +777,19 @@ export class ShelterScene {
     this.syncPeople(dt);
     this.drawMarks(view);
 
+    this.animateJuice(dt);
+    let amp = 0;
     if (this.slamAt >= 0) {
       const since = this.time - this.slamAt - DOOR_SLAM_SECONDS;
-      const amp = since > 0 && since < SHAKE_SECONDS ? (1 - since / SHAKE_SECONDS) * L.rem * 0.5 : 0;
-      this.world.x = Math.sin(this.time * 70) * amp;
-      this.world.y += Math.cos(this.time * 55) * amp;
+      amp = since > 0 && since < SHAKE_SECONDS ? (1 - since / SHAKE_SECONDS) * L.rem * 0.5 : 0;
     }
+    if (this.shakeT > 0) {
+      this.shakeT -= dt;
+      amp = Math.max(amp, this.shakeAmp * Math.max(0, this.shakeT) * 3);
+      if (this.shakeT <= 0) this.shakeAmp = 0;
+    }
+    this.world.x = Math.sin(this.time * 70) * amp;
+    this.world.y += Math.cos(this.time * 55) * amp;
     this.app.render();
   }
 
@@ -700,6 +855,24 @@ export class ShelterScene {
       if (n === 0) g.rect(r.x, r.y, r.w, r.h).fill({ color: PALETTE.ink, alpha: 0.16 });
       else g.rect(r.x, r.y, r.w, r.h).fill({ color: PALETTE.warning, alpha: 0.035 + 0.02 * Math.sin(this.time * 2 + room.id) });
     }
+    // Rush charges: little pips along the bottom of every room you can tap (GDD Section 23).
+    const max = BALANCE.rush.maxCharges;
+    for (const room of s.rooms) {
+      if (!isReady(room) || !rushResource(room) || !(working.get(room.id) ?? 0)) continue;
+      const r = cellRect(L, room.floor, room.col);
+      const pw = Math.min(L.rem * 0.9, (r.w * 0.5) / max);
+      const ph = Math.max(4, L.rem * 0.28);
+      const x0 = r.x + r.w - max * (pw + 3) - 4;
+      const y0 = r.y + r.h - ph - 4;
+      for (let i = 0; i < max; i++) {
+        const fill = Math.min(1, Math.max(0, room.charge - i));
+        g.roundRect(x0 + i * (pw + 3), y0, pw, ph, ph / 2).fill({ color: PALETTE.paper, alpha: 0.9 }).stroke({ width: 1, color: PALETTE.ink, alpha: 0.6 });
+        if (fill > 0) g.roundRect(x0 + i * (pw + 3), y0, pw * fill, ph, ph / 2).fill(fill >= 1 ? PALETTE.warning : PALETTE.ink);
+      }
+      // Full charge: a soft pulse inviting a tap.
+      if (room.charge >= max) g.rect(r.x + 1, r.y + 1, r.w - 2, r.h - 2).stroke({ width: 2, color: PALETTE.warning, alpha: 0.25 + 0.2 * Math.sin(this.time * 4 + room.id) });
+    }
+
     // Build mode: free cells and the dig strip.
     if (view.mode === "build") {
       for (let f = 0; f < s.floors; f++) {
@@ -787,7 +960,11 @@ export class ShelterScene {
         const id = d.id;
         view.on("pointerdown", (e: FederatedPointerEvent) => {
           e.stopPropagation();
-          this.press = { kind: "dweller", id, x: e.global.x, y: e.global.y, dragging: false };
+          this.press = { kind: "dweller", id, x: e.global.x, y: e.global.y, dragging: false, at: performance.now() };
+          window.clearTimeout(this.longPressTimer);
+          this.longPressTimer = window.setTimeout(() => {
+            if (this.press?.kind === "dweller" && this.press.id === id && !this.press.dragging) this.o.onDwellerTap(id);
+          }, LONG_PRESS_MS);
         });
         this.people.addChild(view);
         w = { id, view, size, child, elder, roomKey: "", room: null, x: 0, target: 0, pause: 0, phase: hash(id) * 6 };

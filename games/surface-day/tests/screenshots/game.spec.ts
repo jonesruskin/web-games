@@ -83,6 +83,7 @@ async function checkLayout(page: Page, width: number, height: number, minTexts =
   expect.soft(small, "buttons smaller than 44 px").toEqual([]);
 }
 
+/** Hold a dweller to open their card (a quick tap rushes the room they work in). */
 async function tapDweller(page: Page, founder: string) {
   const pt = await page.evaluate((f) => {
     const sd = window.__surfaceDay as SD;
@@ -90,7 +91,10 @@ async function tapDweller(page: Page, founder: string) {
     return id === null ? null : sd.dwellerPoint(id);
   }, founder);
   expect(pt).not.toBeNull();
-  await page.mouse.click(pt!.x, pt!.y);
+  await page.mouse.move(pt!.x, pt!.y);
+  await page.mouse.down();
+  await page.waitForTimeout(600);
+  await page.mouse.up();
 }
 
 for (const size of SIZES) {
@@ -112,7 +116,8 @@ for (const size of SIZES) {
       }
       for (const id of ["bar-build", "bar-family", "bar-surface", "bar-archive"]) await expect(page.getByTestId(id)).toBeVisible();
       await expect(page.getByTestId("next-threshold")).toContainText("Merriwell Town opens");
-      await expect(page.getByTestId("hint")).toHaveText("Tap Mira to meet her");
+      await expect(page.getByTestId("hint")).toHaveText("Tap a working room to rush it");
+      await expect(page.getByTestId("missions")).toContainText("Rush rooms 3 times");
       const tick = (await state(page)).tick;
       await page.waitForTimeout(1200);
       expect((await state(page)).tick).toBeGreaterThan(tick);
@@ -141,8 +146,11 @@ for (const size of SIZES) {
       await checkLayout(page, size.width, size.height);
       await page.screenshot({ path: join(OUTPUT, `${size.name}-dweller.png`) });
       await page.getByTestId("dweller-card").getByRole("button", { name: "Close" }).click();
-      const c = await page.evaluate(() => (window.__surfaceDay as SD).cellPoint(1, 1));
-      await page.mouse.click(c!.x - 20, c!.y - 25);
+      const g = await page.evaluate(() => (window.__surfaceDay as SD).cellPoint(1, 1));
+      await page.mouse.move(g!.x + 30, g!.y - 20);
+      await page.mouse.down();
+      await page.waitForTimeout(600);
+      await page.mouse.up();
       await expect(page.getByTestId("room-card")).toContainText("Generator");
       await checkLayout(page, size.width, size.height);
       await page.screenshot({ path: join(OUTPUT, `${size.name}-room.png`) });
@@ -184,22 +192,60 @@ test.describe("playing (800×450)", () => {
     await page.mouse.click(c!.x, c!.y);
     const s = await state(page);
     expect(s.rooms.some((r) => r.type === "quarters" && r.floor === 1 && r.col === 2)).toBe(true);
-    await expect(page.getByTestId("stat-scrap")).toHaveAttribute("aria-label", /Scrap 30/);
+    await expect(page.getByTestId("stat-scrap")).toHaveAttribute("aria-label", /Scrap 19/);
   });
 
-  test("send scouts out from the Surface panel", async ({ page }) => {
-    await openGame(page, "&intro=0&year=5");
+  test("rush a room: tap it, earn food, build a combo, then claim the first goal", async ({ page }) => {
+    await openGame(page, "&intro=0");
+    const food0 = (await page.evaluate(() => (window.__surfaceDay as SD).state() as { resources: { food: number } })).resources.food;
+    const c = await page.evaluate(() => (window.__surfaceDay as SD).cellPoint(0, 2));
+    for (let i = 0; i < 4; i++) {
+      await page.mouse.click(c!.x - 30 + i * 6, c!.y - 15);
+      await page.waitForTimeout(100);
+    }
+    await expect(page.getByTestId("combo")).toBeVisible();
+    const food1 = (await page.evaluate(() => (window.__surfaceDay as SD).state() as { resources: { food: number } })).resources.food;
+    expect(food1).toBeGreaterThan(food0 + 5);
+    await page.screenshot({ path: join(OUTPUT, "phone-800x450-rush.png") });
+    const scrap0 = (await page.evaluate(() => (window.__surfaceDay as SD).state() as { resources: { scrap: number } })).resources.scrap;
+    await page.getByTestId("claim-m01").click({ force: true });
+    const scrap1 = (await page.evaluate(() => (window.__surfaceDay as SD).state() as { resources: { scrap: number } })).resources.scrap;
+    expect(scrap1).toBe(scrap0 + 15);
+  });
+
+  test("play a Geiger Sweep in the Library Stacks and bring the haul home", async ({ page }) => {
+    await openGame(page, "&intro=0");
     await page.getByTestId("bar-surface").click();
-    const kit = await page.evaluate(() => (window.__surfaceDay as SD).founderId("kit"));
-    await page.getByTestId(`scout-ring1-${kit}`).click();
-    await page.getByTestId("send-ring1").click();
-    expect((await state(page)).expedition).not.toBeNull();
+    await expect(page.getByTestId("zone-stacks")).toBeVisible();
+    await checkLayout(page, 800, 450);
+    await page.getByTestId("go-stacks").click();
+    await expect(page.getByTestId("sweep")).toBeVisible();
+    for (let k = 0; k < 4; k++) {
+      const fog = page.locator(".tile--reach").first();
+      if ((await fog.count()) === 0) break;
+      await fog.click();
+    }
+    await expect(page.getByTestId("sweep-dose")).toHaveText(/Dose \d+/);
+    await checkLayout(page, 800, 450, 4);
+    await page.screenshot({ path: join(OUTPUT, "phone-800x450-sweep.png") });
+    // Unless a hotspot forced the scout back, head home and see the result.
+    if (await page.getByTestId("sweep-home").count()) await page.getByTestId("sweep-home").click();
+    await expect(page.getByTestId("sweep-result")).toBeVisible();
+    await page.waitForTimeout(600);
+    await page.screenshot({ path: join(OUTPUT, "phone-800x450-sweep-result.png") });
+    await page.getByTestId("sweep-result-ok").click();
+    expect(((await state(page)) as unknown as { stats: { expeditions: number } }).stats.expeditions).toBe(1);
   });
 
-  test("a birth shows a moment card (fast-forwarded)", async ({ page }) => {
+  test("a birth gets the big reveal: parents, baby and traits (fast-forwarded)", async ({ page }) => {
     await openGame(page, "&intro=0&speed=40");
-    await expect(page.getByTestId("moment-birth")).toContainText("A baby is born", { timeout: 20_000 });
+    await expect(page.getByTestId("birth-reveal")).toContainText("Iris", { timeout: 20_000 });
+    await expect(page.getByTestId("birth-reveal")).toContainText("Spark");
+    await page.waitForTimeout(1600);
+    await checkLayout(page, 800, 450, 4);
     await page.screenshot({ path: join(OUTPUT, "phone-800x450-birth.png") });
+    await page.getByTestId("reveal-ok").click();
+    await expect(page.getByTestId("birth-reveal")).toHaveCount(0);
   });
 
   test("the first halving countdown matches the GDD opening (0:40, dose 738, then 0:37 / 726)", async ({ page }) => {

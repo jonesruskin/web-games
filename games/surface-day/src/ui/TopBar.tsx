@@ -79,6 +79,9 @@ export function TopBar({ sim, snap, a }: { sim: Simulation; snap: SimSnapshot; a
         <span class="top-halving" data-testid="next-halving">
           {t("dial.nextHalving", { time: formatCountdown(snap.secondsToNextHalving) })}
         </span>
+        <button type="button" class="icon-btn mute-btn" data-testid="mute" aria-label={a.muted ? t("unmute") : t("mute")} onClick={() => a.toggleMute()}>
+          <Icon name={a.muted ? "muted" : "sound"} />
+        </button>
       </div>
     </header>
   );

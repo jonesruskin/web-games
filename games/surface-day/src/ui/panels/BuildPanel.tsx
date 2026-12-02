@@ -1,6 +1,6 @@
 import { BALANCE } from "../../content/balance";
 import { ROOM_TYPES, ROOM_UNLOCKS, type RoomType, UNIQUE_ROOMS } from "../../content/rooms";
-import { isUnlocked } from "../../sim/queries";
+import { buildCost, isUnlocked } from "../../sim/queries";
 import type { Simulation } from "../../sim/simulation";
 import type { Actions } from "../model";
 import { Drawer } from "./Drawer";
@@ -19,7 +19,7 @@ export function BuildPanel({ sim, a }: { sim: Simulation; a: Actions }) {
       <ul class="build-list">
         {types.map((type) => {
           const unlocked = isUnlocked(s, type);
-          const cost = BALANCE.rooms[type].cost;
+          const cost = buildCost(s, type);
           const affordable = s.resources.scrap >= cost;
           return (
             <li key={type}>

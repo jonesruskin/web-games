@@ -7,6 +7,9 @@ import { computeLayout } from "./render/layout";
 import { ShelterScene } from "./render/scene";
 import type { Command, CommandResult } from "./sim/commands";
 import { isChild, workerSlots } from "./sim/queries";
+import { rushResource } from "./sim/rush";
+import { sfx } from "./ui/sfx";
+import { PALETTE } from "./ui/palette";
 import { Simulation } from "./sim/simulation";
 import type { SimEvent } from "./sim/state";
 import { tickAtYear } from "./sim/time";
@@ -83,7 +86,11 @@ async function main(): Promise<void> {
     moments: [],
     scroll: 0,
     layout: computeLayout(window.innerWidth, window.innerHeight, sim.state.floors),
-    party: [],
+    scout: null,
+    reveal: null,
+    sweepResult: null,
+    combo: { n: 0, until: 0 },
+    muted: false,
   });
   const patch = (p: Partial<UiState>) => ui.set({ ...ui.value, ...p });
 
@@ -101,8 +108,41 @@ async function main(): Promise<void> {
     if (!res.ok) {
       const key = `error.${res.reason}`;
       toast(locale.strings[key] ? t(key) : t("error.generic"));
+      sfx.play("error");
     }
     return res;
+  };
+
+  // Juice helpers: where each resource lives on the top bar, and its colour.
+  const RES_COLOR: Record<string, number> = { food: PALETTE.healing, water: 0x3e7a86, scrap: PALETTE.warning, knowledge: PALETTE.ink };
+  const statPoint = (res: string): { x: number; y: number } | undefined => {
+    const id = res === "knowledge" ? "bar-archive" : `stat-${res}`;
+    const el = document.querySelector(`[data-testid="${id}"]`);
+    if (!el) return undefined;
+    const r = el.getBoundingClientRect();
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+  };
+  const bump = (res: string) => {
+    const el = document.querySelector(`[data-testid="stat-${res}"]`);
+    if (!el) return;
+    el.classList.remove("stat--bump");
+    void (el as HTMLElement).offsetWidth;
+    el.classList.add("stat--bump");
+  };
+  const fmtGain = (n: number) => (n >= 10 ? Math.round(n).toString() : (Math.round(n * 10) / 10).toString());
+  /** Rewards fly from a point to their counters with a pop and a chime. */
+  const reward = (x: number, y: number, gains: Partial<Record<string, number>>, big = false) => {
+    let dy = 0;
+    for (const [res, n] of Object.entries(gains)) {
+      if (!n || n <= 0) continue;
+      const color = RES_COLOR[res] ?? PALETTE.ink;
+      scene?.popup(x, y - dy, `+${fmtGain(n)}`, color, big);
+      scene?.burst(x, y, color, big ? 10 : 4, statPoint(res), () => {
+        sfx.play("coin");
+        bump(res);
+      });
+      dy += (scene?.getLayout().rem ?? 16) * 1.4;
+    }
   };
   const moment = (m: Omit<Moment, "id">) => {
     const id = nextId++;
@@ -122,7 +162,7 @@ async function main(): Promise<void> {
     window.clearTimeout(introTimer);
     const next = ui.value.introStep + 1;
     if (next >= INTRO_LINES.length) {
-      patch({ introStep: -1, hint: playIntro ? "tapMira" : null });
+      patch({ introStep: -1 });
       return;
     }
     patch({ introStep: next });
@@ -140,6 +180,9 @@ async function main(): Promise<void> {
   const actions: Actions = {
     t,
     locale: locale.code,
+    get muted() {
+      return ui.value.muted;
+    },
     openPanel: (p) => patch({ panel: p, selectedDweller: null, selectedRoom: null, mode: "normal", buildType: null, introduceFor: p === "family" ? ui.value.introduceFor : null }),
     selectDweller: (id) => {
       patch({ selectedDweller: id, selectedRoom: null, panel: null, mode: "normal", introduceFor: null });
@@ -157,7 +200,9 @@ async function main(): Promise<void> {
     cancelMode: () => patch({ mode: "normal", buildType: null }),
     startAssign: (id) => patch({ mode: "assign", selectedDweller: id }),
     unassign: (id) => void run({ type: "assign", dweller: id, room: null }),
-    upgrade: (room) => void run({ type: "upgrade", room }),
+    upgrade: (room) => {
+      if (run({ type: "upgrade", room }).ok) sfx.play("build");
+    },
     festival: () => void run({ type: "festival" }),
     startIntroduce: (id) => patch({ introduceFor: id, panel: "family", selectedDweller: null }),
     introduce: (a, b) => {
@@ -168,13 +213,46 @@ async function main(): Promise<void> {
       if (home !== null && home !== undefined) run({ type: "moveHome", dweller, room: home });
       else toast(t("error.noBeds"));
     },
-    toggleScout: (id) => {
-      const p = ui.value.party;
-      patch({ party: p.includes(id) ? p.filter((x) => x !== id) : [...p, id] });
+    pickScout: (id) => patch({ scout: id }),
+    startSweep: (zone) => {
+      const s = sim.state;
+      const scout = ui.value.scout ?? s.dwellers.find((d) => !isChild(s, d) && !d.away && d.sickness <= 0)?.id;
+      if (scout === undefined || scout === null) return;
+      if (run({ type: "sweep", zone, scout }).ok) {
+        sfx.play("click");
+        patch({ panel: null, sweepResult: null });
+      }
     },
-    sendExpedition: (ring) => {
-      if (run({ type: "expedition", ring, members: ui.value.party }).ok) patch({ party: [], panel: null });
+    reveal: (tile) => {
+      const res = run({ type: "reveal", tile });
+      if (!res.ok || !res.tile) return;
+      const board = document.querySelector(".sweep");
+      if (res.tile.kind === "hotspot") {
+        sfx.play("hotspot");
+        board?.classList.remove("jolt");
+        void (board as HTMLElement | null)?.offsetWidth;
+        board?.classList.add("jolt");
+      } else if (res.tile.loot !== "nothing" && res.tile.amount > 0) sfx.play("loot");
+      else sfx.play("reveal");
     },
+    goHome: () => {
+      if (run({ type: "returnHome" }).ok) sfx.play("home");
+    },
+    closeSweepResult: () => patch({ sweepResult: null }),
+    claim: (mission, x, y) => {
+      const m = BALANCE.missions.find((mm) => mm.id === mission);
+      if (!m || !run({ type: "claim", mission }).ok) return;
+      sfx.play("claim");
+      reward(x, y, m.reward, true);
+      scene?.shake(0.25, 0.2);
+    },
+    closeReveal: () => patch({ reveal: null }),
+    toggleMute: () => {
+      sfx.unlock();
+      sfx.setMuted(!sfx.isMuted);
+      patch({ muted: sfx.isMuted });
+    },
+    openRoom: (id) => patch({ selectedRoom: id, selectedDweller: null, panel: null, mode: "normal" }),
     dismissMoment: (id) => patch({ moments: ui.value.moments.filter((m) => m.id !== id) }),
     introTap: advanceIntro,
   };
@@ -204,9 +282,10 @@ async function main(): Promise<void> {
         if (v.introStep >= 0) return;
         actions.selectDweller(v.selectedDweller === id && v.mode === "normal" ? null : id);
       },
-      onRoomTap: (id) => {
+      onRoomTap: (id, sx, sy) => {
         const v = ui.value;
         if (v.introStep >= 0) return;
+        sfx.unlock();
         if (v.mode === "assign" && v.selectedDweller !== null) {
           assignTo(v.selectedDweller, id);
           patch({ mode: "normal" });
@@ -216,16 +295,42 @@ async function main(): Promise<void> {
           toast(t("error.cellTaken"));
           return;
         }
+        // Production rooms: a tap rushes them (GDD Section 23). Others open their card.
+        const room = sim.state.rooms.find((r) => r.id === id);
+        if (room && rushResource(room)) {
+          const res = sim.command({ type: "rush", room: id });
+          if (res.ok && res.gain) {
+            sfx.play("tap", res.gain.combo);
+            reward(sx, sy, { [res.gain.resource]: res.gain.amount });
+            patch({ combo: { n: res.gain.combo, until: performance.now() + BALANCE.rush.comboWindowSeconds * MS_PER_SECOND }, selectedRoom: null, selectedDweller: null });
+            return;
+          }
+          if (!res.ok && res.reason === "noCharge") {
+            scene?.popup(sx, sy, "…", PALETTE.ink);
+            return;
+          }
+          if (!res.ok && res.reason === "nobodyWorking") toast(t("error.nobodyWorking"));
+        }
         actions.selectRoom(v.selectedRoom === id ? null : id);
+      },
+      onRoomHold: (id) => {
+        if (ui.value.introStep < 0) actions.openRoom(id);
       },
       onCellTap: (floor, col) => {
         const v = ui.value;
         if (v.mode === "build" && v.buildType) {
-          if (run({ type: "build", room: v.buildType, floor, col }).ok) patch({ mode: "normal", buildType: null });
+          if (run({ type: "build", room: v.buildType, floor, col }).ok) {
+            sfx.play("build");
+            scene?.shake(0.2, 0.15);
+            patch({ mode: "normal", buildType: null });
+          }
         } else patch({ selectedDweller: null, selectedRoom: null, mode: "normal" });
       },
       onDigTap: () => {
-        if (ui.value.mode === "build") run({ type: "dig" });
+        if (ui.value.mode === "build" && run({ type: "dig" }).ok) {
+          sfx.play("build");
+          scene?.shake(0.4, 0.3);
+        }
       },
       onDrop: (dweller, room) => assignTo(dweller, room),
       onBackgroundTap: () => patch({ selectedDweller: null, selectedRoom: null, mode: ui.value.mode === "build" ? "build" : "normal" }),
@@ -261,6 +366,11 @@ async function main(): Promise<void> {
       case "birth": {
         const c = s.dwellers.find((d) => d.id === e.dweller);
         const [ga, gb] = c?.guardians ?? [];
+        sfx.play("birth");
+        if (ui.value.reveal === null) {
+          patch({ reveal: e.dweller });
+          break;
+        }
         moment({
           kind: "birth",
           text: t("moment.birth", { name: c ? c.firstName : "" }),
@@ -295,11 +405,13 @@ async function main(): Promise<void> {
         break;
       }
       case "expeditionReturned":
-        moment({ kind: "info", text: t("moment.expedition", { scrap: e.result.scrap }), faces: e.result.doses.map((x) => x.dweller) });
+        patch({ sweepResult: e.result });
+        if (e.result.outcome === "fine") sfx.play("claim");
         break;
       case "built": {
         const r = s.rooms.find((x) => x.id === e.room);
         if (r) moment({ kind: "info", text: t("moment.built", { room: t(`room.${r.type}`) }) });
+        sfx.play("upgrade");
         break;
       }
       case "festival":
@@ -317,6 +429,12 @@ async function main(): Promise<void> {
     }
   };
 
+  // Sound: starts on the first tap; the portal's mute setting always wins (CrazyGames requirement).
+  window.addEventListener("pointerdown", () => sfx.unlock(), { once: true });
+  sfx.setPortalMuted(platform.settings.muteAudio);
+  platform.onSettingsChange((st) => sfx.setPortalMuted(st.muteAudio));
+  document.addEventListener("visibilitychange", () => sfx.setPortalMuted(document.visibilityState === "hidden" || platform.settings.muteAudio));
+
   const clock = new FixedStepClock({ stepsPerSecond: BALANCE.time.simStepsPerSecond, maxFrameSeconds: BALANCE.time.maxFrameSeconds * speed });
   platform.loadingStop();
   platform.gameplayStart();
@@ -328,6 +446,7 @@ async function main(): Promise<void> {
     last = now;
     if (steps > 0) {
       snapshots.set(sim.snapshot());
+      sfx.setGeigerRate(snapshots.value.geigerTicksPerSecond);
       pollEvents();
       // Drop a selection whose dweller is gone; a child can't be in assign mode.
       const v = ui.value;
@@ -340,7 +459,7 @@ async function main(): Promise<void> {
       selectedRoom: v.selectedRoom,
       mode: v.mode,
       buildType: v.buildType,
-      hintDweller: v.hint === "tapMira" ? (sim.state.dwellers.find((d) => d.founderId === "mira")?.id ?? null) : null,
+      hintDweller: null,
     });
     requestAnimationFrame(frame);
   };

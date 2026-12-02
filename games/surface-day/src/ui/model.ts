@@ -2,7 +2,8 @@ import type { Translate } from "@studio/platform";
 import type { RoomType } from "../content/rooms";
 import type { SceneLayout } from "../render/layout";
 import type { SceneMode } from "../render/scene";
-import type { RingId } from "../sim/state";
+import type { ZoneId } from "../content/zones";
+import type { ExpeditionResult } from "../sim/state";
 
 export type PanelId = "build" | "family" | "surface" | "archive";
 
@@ -31,14 +32,23 @@ export interface UiState {
   readonly moments: readonly Moment[];
   readonly scroll: number;
   readonly layout: SceneLayout;
-  /** Scouts ticked in the Surface panel. */
-  readonly party: readonly number[];
+  /** Scout picked in the Surface panel. */
+  readonly scout: number | null;
+  /** The baby being revealed (GDD Section 6: every child is a surprise). */
+  readonly reveal: number | null;
+  /** The last sweep's result card. */
+  readonly sweepResult: ExpeditionResult | null;
+  /** Rush combo shown on screen (count and when it fades). */
+  readonly combo: { readonly n: number; readonly until: number };
+  readonly muted: boolean;
 }
 
 /** Everything the UI can ask for. main.tsx turns these into simulation commands. */
 export interface Actions {
   readonly t: Translate;
   readonly locale: string;
+  /** Live mute state (for the button's icon). */
+  readonly muted: boolean;
   readonly openPanel: (p: PanelId | null) => void;
   readonly selectDweller: (id: number | null) => void;
   readonly selectRoom: (id: number | null) => void;
@@ -51,8 +61,15 @@ export interface Actions {
   readonly startIntroduce: (dweller: number) => void;
   readonly introduce: (a: number, b: number) => void;
   readonly moveHomeTo: (dweller: number, partner: number) => void;
-  readonly toggleScout: (id: number) => void;
-  readonly sendExpedition: (ring: RingId) => void;
+  readonly pickScout: (id: number) => void;
+  readonly startSweep: (zone: ZoneId) => void;
+  readonly reveal: (tile: number) => void;
+  readonly goHome: () => void;
+  readonly closeSweepResult: () => void;
+  readonly claim: (mission: string, x: number, y: number) => void;
+  readonly closeReveal: () => void;
+  readonly toggleMute: () => void;
+  readonly openRoom: (id: number) => void;
   readonly dismissMoment: (id: number) => void;
   readonly introTap: () => void;
 }
