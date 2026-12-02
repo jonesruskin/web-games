@@ -1,6 +1,6 @@
 # Surface Day: Bunker Dynasty — Game Design Document
 
-Version: Dec 2, 2026 (rev. 1: radiation years and opening dose corrected to match the D(t) formula)
+Version: Dec 2, 2026 (rev. 1: radiation years and opening dose corrected to match the D(t) formula; rev. 2: the fun pass, Section 23, approved by the owner on 2026-12-02)
 
 ## 1. Vision
 
@@ -801,3 +801,72 @@ CrazyGames doesn't publish its Basic Launch thresholds, so these targets are our
 - [ ] Approve the subtitle "Bunker Dynasty" for search
 - [ ] Set up the CrazyGames developer account and payout details (yours to do; it needs payment information)
 - [ ] Playtest each milestone build on a real phone and laptop
+
+## 23. Fun pass (rev. 2)
+
+The owner's playtest of M2 found that the player mostly waited. The owner asked for the changes
+needed to make the game exciting and addictive, so this section adds a moment-to-moment layer on
+top of the decay clock. **Where this section and an earlier one disagree, this section wins.**
+The research and the critique behind it are in `docs/design/fun-pass.md`.
+
+**Pillar change.** Pillar 1 becomes *"Time heals, and you make every minute count."* The rings
+still open as the dose falls, but there's always something to do.
+
+**Rush tapping.**
+- Tap a staffed production room (Hydroponics, Water Recycler, Workshop, Archive) for an instant
+  burst: 0.25 minutes of that room's output. Generators can't be rushed.
+- Each room holds 6 charges, refilled one every 5 s.
+- Quick taps build a combo: +10% per tap, up to ×2, while taps come within 1.6 s.
+
+**Geiger Sweep** (replaces Section 10's timed expeditions).
+- Pick a scout and a zone; they explore a fogged 5×4 grid from the entrance.
+- Each tile uncovered pays loot and adds dose. Hidden hotspots add a lot more.
+- Uncovered tiles show how many hotspots are next to them.
+- Walk home whenever you like:
+  - past 50 dose the scout comes home sick;
+  - past 100 they're forced home, with a 30% chance of being lost to the storm.
+- Zones:
+  - **Library Stacks**, open from the start: tiny dose, small finds;
+  - **Rings 1–3**, opening at the Section 5 thresholds: more hotspots, much better loot.
+- The airlock's suits recharge between sweeps: 15 / 30 / 45 / 60 s by zone.
+- Radiation-Hardy, Clumsy, Geiger Sense and Scavenger keep their Section 6 meanings.
+
+**Goals (missions).**
+- Two short goals are always on screen, each with a progress bar and a Claim button that pays out.
+- The chain has 28 goals; the first ones teach rushing, sweeping and building.
+
+**Idle-style scaling.**
+- Rooms go to level 10, each level giving ×1.35 output; upgrades cost ×1.8 per level.
+- Worker and bed counts stop growing after level 3.
+- Each extra room of a type costs ×1.35 more.
+- A floor costs 25 × floor × 1.3^(floor − 3).
+
+**Juice and sound.**
+- Rewards pop with rising numbers and particles that fly to the top bar; the screen shakes on
+  hotspots and big events.
+- All sound is synthesised in code. It follows the player's mute button and always obeys the
+  portal's mute setting.
+
+**Birth reveal and trait codex.**
+- Every birth is a centre-stage card: both parents, the baby, and traits turning over one by one
+  with a rarity glow.
+- The codex records every trait the shelter has seen.
+- A trait seen for the first time is stamped NEW and pays scrap: common 10, uncommon 20, rare 40,
+  Gift 80.
+
+**Quiet Years additions** (Section 7 stands, with these details):
+- Power isn't halved, so the shelter doesn't slow down twice. People eat and drink at the same
+  half rate.
+- "Expeditions continue": one safe scavenging trip per 10 minutes away, into the furthest open
+  zone, paying that zone's average loot for 8 tiles.
+- That haul, and "Double it", arrive as a bundle that may go over the storage caps until it's
+  spent.
+- Absences under 3 minutes catch up silently.
+
+**Daily gift** (Section 13's broadcast, first part).
+- A Radio card appears once a day (after 4 minutes of play for a brand-new shelter). It plays one
+  of Wren's lines and gives 20 scrap plus 3 minutes of scrap income.
+- Each day in a row adds 25%, up to day 7. Missing a day resets the streak.
+- The broadcast's other items (weather, requests, riddles, clues) arrive with Section 13's full
+  build.
+

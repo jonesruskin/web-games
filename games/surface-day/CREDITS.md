@@ -9,7 +9,7 @@ All art is drawn in code (PixiJS vector graphics and SVG). No outside images.
 
 ## Audio
 
-None yet. Audio arrives in M5 (CC0 samples or Web Audio synthesis only).
+All sound effects are synthesised at runtime with the Web Audio API (`src/ui/sfx.ts`). No outside audio files.
 
 ## Fonts
 
