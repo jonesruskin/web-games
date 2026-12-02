@@ -328,5 +328,9 @@
   "error.adUnavailable": "No ad available right now. Try again later.",
   "gift.moment": "Wren on the radio",
   "quiet.trips": "Scouts made {n} safe trips to {zone}",
-  "quiet.trips.one": "Scouts made a safe trip to {zone}"
+  "quiet.trips.one": "Scouts made a safe trip to {zone}",
+  "codex.new": "NEW +{n}",
+  "codex.count": "Codex: {n} of {total} traits found",
+  "codex.title": "Trait codex · {n}/{total}",
+  "codex.help": "Every trait a child is born with joins the codex. New ones pay scrap."
 }

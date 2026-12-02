@@ -10,12 +10,13 @@ describe("Surface Day save schema", () => {
   });
 
   it("migrates a v4 save: no gift claimed yet, no Quiet Years offer", () => {
-    const { lastGiftDay: _l, giftStreak: _g, quietBonus: _q, ...v4 } = Simulation.create(5).save();
+    const { lastGiftDay: _l, giftStreak: _g, quietBonus: _q, traitsSeen: _t, ...v4 } = Simulation.create(5).save();
     const out = saveMigrator.migrate({ version: 4, savedAt: 1, data: v4 });
     expect(out.version).toBe(5);
     expect(out.data.lastGiftDay).toBeNull();
     expect(out.data.giftStreak).toBe(0);
     expect(out.data.quietBonus).toBeNull();
+    expect(out.data.traitsSeen).toContain("nightOwl");
   });
 
   it("migrates a v3 save: rooms get charges, missions start, a timed expedition comes home", () => {

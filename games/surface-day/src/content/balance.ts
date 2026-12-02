@@ -366,6 +366,11 @@ export const BALANCE = {
     tilesPerTrip: 8,
   },
 
+  /** Trait codex (GDD Section 23): the first time a trait appears in the shelter, it pays scrap by rarity. */
+  codex: {
+    discoveryScrap: { common: 10, uncommon: 20, rare: 40, gift: 80 },
+  },
+
   /** GDD Section 13, "The daily broadcast": a free gift on the first open of each day. */
   daily: {
     giftScrap: 20,

@@ -115,6 +115,7 @@ export function createInitialState(seed: number, startTick = 0): SimState {
     lastGiftDay: null,
     giftStreak: 0,
     quietBonus: null,
+    traitsSeen: [...new Set(dwellers.flatMap((d) => d.traits))],
     stats: {
       births: 0,
       passings: 0,

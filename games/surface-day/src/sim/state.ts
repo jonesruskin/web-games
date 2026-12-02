@@ -119,7 +119,15 @@ export interface Memorial {
 }
 
 export type SimEvent =
-  | { readonly tick: number; readonly type: "birth"; readonly dweller: number; readonly twins: boolean }
+  | {
+      readonly tick: number;
+      readonly type: "birth";
+      readonly dweller: number;
+      readonly twins: boolean;
+      /** Traits seen in this shelter for the first time (codex discoveries), and the scrap they paid. */
+      readonly newTraits?: readonly TraitId[];
+      readonly codexScrap?: number;
+    }
   | { readonly tick: number; readonly type: "passing"; readonly dweller: number; readonly age: number }
   | { readonly tick: number; readonly type: "comingOfAge"; readonly dweller: number }
   | { readonly tick: number; readonly type: "couple"; readonly a: number; readonly b: number }
@@ -189,6 +197,8 @@ export interface SimState {
   giftStreak: number;
   /** Resources the last Quiet Years brought in, until the welcome-back screen is closed (for "Double it"). */
   quietBonus: Resources | null;
+  /** The trait codex: every trait this shelter has seen, in order of discovery. */
+  traitsSeen: TraitId[];
   stats: SimStats;
   events: SimEvent[];
 }

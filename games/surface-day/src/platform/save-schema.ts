@@ -11,7 +11,7 @@ import { createInitialState, type SimSaveState } from "../sim/simulation";
  *   v2 (M1): the full simulation state (resources, rooms, dwellers, couples, …).
  *   v3 (M2): every dweller has a face (inherited face parts).
  *   v4 (fun pass): rush charges, combo, missions, Geiger Sweeps (replacing timed expeditions).
- *   v5 (fun pass B): daily gift day and streak, the Quiet Years "Double it" offer.
+ *   v5 (fun pass B): daily gift day and streak, the Quiet Years "Double it" offer, the trait codex.
  */
 export type SurfaceDaySave = SimSaveState;
 
@@ -54,7 +54,8 @@ export function isSurfaceDaySave(data: unknown): data is SurfaceDaySave {
     typeof d.combo === "object" &&
     (d.rooms as { charge?: unknown }[]).every((r) => typeof r.charge === "number") &&
     (d.lastGiftDay === null || typeof d.lastGiftDay === "string") &&
-    Number.isInteger(d.giftStreak)
+    Number.isInteger(d.giftStreak) &&
+    Array.isArray(d.traitsSeen)
   );
 }
 
@@ -109,8 +110,12 @@ export const saveMigrator = createMigrator<SurfaceDaySave>({
         airlockReadyTick: 0,
       };
     },
-    // v4 → v5: the daily gift and the Quiet Years offer start fresh.
-    5: (data) => ({ ...(data as Record<string, unknown>), lastGiftDay: null, giftStreak: 0, quietBonus: null }),
+    // v4 → v5: the daily gift and the Quiet Years offer start fresh; the codex starts
+    // with every trait in the shelter today.
+    5: (data) => {
+      const d = data as Record<string, unknown> & { dwellers: { traits: string[] }[] };
+      return { ...d, lastGiftDay: null, giftStreak: 0, quietBonus: null, traitsSeen: [...new Set(d.dwellers.flatMap((dw) => dw.traits))] };
+    },
   },
   validate: isSurfaceDaySave,
 });

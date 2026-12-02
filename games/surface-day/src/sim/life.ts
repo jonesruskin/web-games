@@ -11,7 +11,9 @@ import { OPENING_CHILD, OPENING_COUPLE } from "../content/opening";
 import { TRAITS, type TraitId } from "../content/traits";
 import type { Derived } from "./economy";
 import {
+  addWithinCap,
   ageOf,
+  caps,
   dwellerById,
   family,
   hasTrait,
@@ -279,7 +281,15 @@ function birth(
   for (const f of family(s, child)) f.moraleBase = Math.min(M.max, f.moraleBase + M.birthInFamily);
   s.stats.births++;
   s.stats.firstBirthTick ??= s.tick;
-  logEvent(s, { tick: s.tick, type: "birth", dweller: child.id, twins });
+  // The codex: a trait never seen in this shelter is a discovery, and pays by rarity.
+  const newTraits = traits.filter((tr) => !s.traitsSeen.includes(tr));
+  let codexScrap = 0;
+  for (const tr of newTraits) {
+    s.traitsSeen.push(tr);
+    codexScrap += BALANCE.codex.discoveryScrap[TRAITS[tr].rarity];
+  }
+  if (codexScrap > 0) s.resources.scrap = addWithinCap(s.resources.scrap, codexScrap, caps(s).scrap);
+  logEvent(s, { tick: s.tick, type: "birth", dweller: child.id, twins, ...(newTraits.length ? { newTraits, codexScrap } : {}) });
 }
 
 // ───────────── construction ─────────────
