@@ -26,15 +26,26 @@ function trackErrors(page: Page): string[] {
   return errors;
 }
 
+/** Tap through the cold open until play begins. */
+async function skipIntro(page: Page) {
+  const intro = page.getByTestId("intro");
+  for (let i = 0; i < 10 && (await intro.count()) > 0; i++) {
+    await intro.click({ timeout: 2000 }).catch(() => {});
+  }
+  await expect(intro).toHaveCount(0);
+  await expect(page.getByTestId("goal-card").or(page.getByTestId("dweller-card"))).toBeVisible();
+}
+
 async function openGame(page: Page, query = "") {
   await page.goto(`/?platform=mock${query}`);
   await expect(page.getByTestId("dose-value")).toHaveText(/\d/);
   await page.waitForFunction(() => window.__surfaceDay !== undefined);
+  await skipIntro(page);
 }
 
-async function checkLayout(page: Page, width: number, height: number) {
+async function checkLayout(page: Page, width: number, height: number, minTexts = 8) {
   const boxes = await collectTextBoxes(page);
-  expect(boxes.length).toBeGreaterThanOrEqual(6);
+  expect(boxes.length).toBeGreaterThanOrEqual(minTexts);
   for (const b of boxes) {
     expect.soft(b.clipped, `"${b.text}" is clipped`).toBe(false);
     expect.soft(b.left, `"${b.text}" left edge`).toBeGreaterThanOrEqual(0);
@@ -58,21 +69,29 @@ for (const size of SIZES) {
   test.describe(size.name, () => {
     test.use({ viewport: { width: size.width, height: size.height } });
 
-    test("starts on frame one with a live dose dial and readable text", async ({ page }) => {
+    test("opens on the story, not a menu, then shows a readable live shelter", async ({ page }) => {
       const errors = trackErrors(page);
-      await openGame(page);
+      await page.goto("/?platform=mock&reset");
+      // Frame one: the cold open over the shelter (GDD Section 3), no menu or start button.
+      await expect(page.getByTestId("intro")).toContainText("far-off war");
+      await page.waitForFunction(() => window.__surfaceDay !== undefined);
+      await expect(page.locator("#scene canvas")).toBeVisible();
+      await checkLayout(page, size.width, size.height, 2);
+      await page.screenshot({ path: join(OUTPUT, `${size.name}-opening.png`) });
 
-      // No menu, no start button: the dial is already counting.
+      await skipIntro(page);
       const info = await page.evaluate(() => ({
         platform: window.__surfaceDay!.platform,
         renderer: window.__surfaceDay!.renderer,
       }));
       expect(info.platform).toBe("mock");
       expect(info.renderer).toBe("pixi");
-      await expect(page.locator("#scene canvas")).toBeVisible();
       await expect(page.getByTestId("next-halving")).toHaveText(/Next halving \d+:\d\d/);
-      await expect(page.getByTestId("year")).toHaveText(/Year \d+\.\d\d/);
-      await expect(page.getByTestId("next-threshold")).toHaveText("Ring 1 opens at 200");
+      await expect(page.getByTestId("year")).toHaveText(/Gen 1 · Year \d+\.\d\d/);
+      await expect(page.getByTestId("next-threshold")).toHaveText("Scouts can explore Merriwell Town");
+      await expect(page.getByTestId("goal-eta")).toHaveText(/in about \d+:\d\d/);
+      await expect(page.getByTestId("ring-ring1")).toContainText("Opens at 200");
+      await expect(page.getByTestId("hint")).toHaveText("Tap Mira to meet her");
 
       const yearBefore = await page.getByTestId("year").textContent();
       const doseBefore = await page.getByTestId("dose-value").textContent();
@@ -85,9 +104,26 @@ for (const size of SIZES) {
       expect(errors).toEqual([]);
     });
 
-    test("stays readable with the longest threshold text", async ({ page }) => {
-      await openGame(page, "&year=80");
-      await expect(page.getByTestId("next-threshold")).toHaveText("Surface Day possible at 2.0");
+    test("tapping a founder shows their card", async ({ page }) => {
+      await openGame(page, "&reset");
+      const pt = await page.evaluate(() => window.__surfaceDay!.dwellerPoint("mira"));
+      expect(pt).not.toBeNull();
+      await page.mouse.click(pt!.x, pt!.y);
+      const card = page.getByTestId("dweller-card");
+      await expect(card).toContainText("Mira Okafor, 34");
+      await expect(card).toContainText("Green Thumb");
+      await expect(page.getByTestId("hint")).toHaveCount(0);
+      await checkLayout(page, size.width, size.height);
+      await page.screenshot({ path: join(OUTPUT, `${size.name}-card.png`) });
+      await card.getByRole("button").click();
+      await expect(page.getByTestId("goal-card")).toBeVisible();
+    });
+
+    test("stays readable later in the run, with rings open", async ({ page }) => {
+      await openGame(page, "&year=30");
+      await expect(page.getByTestId("ring-ring1")).toContainText("Open to scouts");
+      await expect(page.getByTestId("ring-ring2")).toContainText("Open to scouts");
+      await expect(page.getByTestId("next-threshold")).toHaveText("Scouts can reach Calder City");
       await checkLayout(page, size.width, size.height);
       await page.screenshot({ path: join(OUTPUT, `${size.name}-late.png`) });
     });
@@ -103,10 +139,11 @@ test.describe("behaviour", () => {
     await page.clock.install({ time: t0 });
     await page.clock.pauseAt(new Date(t0.getTime() + 1000));
     await page.goto("/?platform=mock&reset");
+    // The HUD runs from frame one, underneath the cold open.
     await expect(page.getByTestId("next-halving")).toHaveText("Next halving 0:40");
     // D(0.55) = 738.47 by the GDD formula.
     await expect(page.getByTestId("dose-value")).toHaveText("738");
-    await expect(page.getByTestId("year")).toHaveText("Year 0.55");
+    await expect(page.getByTestId("year")).toHaveText("Gen 1 · Year 0.55");
     await page.clock.runFor(3000);
     await expect(page.getByTestId("next-halving")).toHaveText("Next halving 0:37");
     await expect(page.getByTestId("dose-value")).toHaveText("726"); // GDD Section 3, 0:03
@@ -115,6 +152,7 @@ test.describe("behaviour", () => {
   test("progress is saved and restored on reload", async ({ page }) => {
     await page.goto("/?platform=mock&reset");
     await expect(page.getByTestId("dose-value")).toHaveText(/\d/);
+    await expect(page.getByTestId("intro")).toBeVisible();
     await page.waitForTimeout(2000);
     const tickBefore = await page.evaluate(() => (window.__surfaceDay!.snapshot() as { tick: number }).tick);
     expect(tickBefore).toBeGreaterThan(10);
@@ -127,6 +165,8 @@ test.describe("behaviour", () => {
     await page.waitForFunction(() => window.__surfaceDay !== undefined);
     const tickAfter = await page.evaluate(() => (window.__surfaceDay!.snapshot() as { tick: number }).tick);
     expect(tickAfter).toBeGreaterThanOrEqual(tickBefore);
+    // Returning players skip the cold open.
+    await expect(page.getByTestId("intro")).toHaveCount(0);
   });
 
   test("the built game opens straight from disk (file://)", async ({ page }) => {

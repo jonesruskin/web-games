@@ -77,3 +77,21 @@ describe("next halving — GDD Sections 3 and 5", () => {
     expect(nextHalvingYear(80)).toBe(90);
   });
 });
+
+describe("time to the next threshold", () => {
+  it("finds when the dose reaches each threshold", async () => {
+    const { yearWhenDoseAtMost } = await import("../../src/sim/radiation");
+    expect(yearWhenDoseAtMost(200, 0.55)).toBeCloseTo(3.99, 2);
+    expect(yearWhenDoseAtMost(40, 0.55)).toBeCloseTo(25.38, 2);
+    expect(yearWhenDoseAtMost(15, 0.55)).toBeCloseTo(49.38, 2);
+    expect(yearWhenDoseAtMost(500, 10)).toBe(10); // already below
+    expect(yearWhenDoseAtMost(0, 0.55)).toBeNull(); // never reaches zero
+  });
+
+  it("ticks the Geiger counter at dose ÷ 100, clamped to 0.2–8 per second (GDD Section 18)", async () => {
+    const { geigerTicksPerSecond } = await import("../../src/sim/radiation");
+    expect(geigerTicksPerSecond(1000)).toBe(8);
+    expect(geigerTicksPerSecond(400)).toBe(4);
+    expect(geigerTicksPerSecond(5)).toBe(0.2);
+  });
+});

@@ -2,15 +2,20 @@ import { FixedStepClock } from "@studio/core";
 import { createTranslator } from "@studio/platform";
 import { render } from "preact";
 import { BALANCE } from "./content/balance";
+import { FOUNDERS } from "./content/founders";
 import { AUTOSAVE_INTERVAL_MS, boot } from "./platform/boot";
 import { ShelterScene } from "./render/scene";
 import { Simulation } from "./sim/simulation";
 import { tickAtYear } from "./sim/time";
+import type { UiState } from "./ui/App";
 import { App } from "./ui/App";
+import { INTRO_LINES } from "./ui/Intro";
 import { Store } from "./ui/store";
 import "./ui/styles.css";
 
 const MS_PER_SECOND = 1000;
+/** The founder the first hint points at (GDD Section 3, 0:15: "Mira glows"). */
+const FIRST_HINT = "mira";
 
 function randomSeed(): number {
   const buf = new Uint32Array(1);
@@ -21,7 +26,13 @@ function randomSeed(): number {
 declare global {
   interface Window {
     /** Read-only hooks for automated tests and debugging. */
-    __surfaceDay?: { platform: string; locale: string; snapshot: () => unknown; renderer: string };
+    __surfaceDay?: {
+      platform: string;
+      locale: string;
+      snapshot: () => unknown;
+      renderer: string;
+      dwellerPoint: (id: string) => { x: number; y: number } | null;
+    };
   }
 }
 
@@ -38,25 +49,69 @@ async function main(): Promise<void> {
   const debugYear = yearParam !== null && Number.isFinite(Number(yearParam)) ? Number(yearParam) : null;
 
   let sim: Simulation;
+  let newRun = false;
   if (debugYear !== null) {
     sim = Simulation.create(randomSeed(), tickAtYear(debugYear));
   } else {
     const loaded = saves.load();
+    newRun = loaded.status !== "loaded";
     sim = loaded.status === "loaded" ? Simulation.restore(loaded.data) : Simulation.create(randomSeed());
   }
 
+  // The cold open plays at the start of a new run only; returning players go straight in.
+  const playIntro = newRun && params.get("intro") !== "0";
   const snapshots = new Store(sim.snapshot());
+  const ui = new Store<UiState>({ introStep: playIntro ? 0 : -1, selected: null, hint: null });
+  const patch = (p: Partial<UiState>) => ui.set({ ...ui.value, ...p });
+
+  let scene: ShelterScene | null = null;
+  let introTimer = 0;
+  let hintTimer = 0;
+  const showHint = () => {
+    patch({ hint: FIRST_HINT });
+    hintTimer = window.setTimeout(() => patch({ hint: null }), BALANCE.opening.beatAutoAdvanceSeconds * MS_PER_SECOND * 2);
+  };
+  const advanceIntro = () => {
+    window.clearTimeout(introTimer);
+    const next = ui.value.introStep + 1;
+    if (next >= INTRO_LINES.length) {
+      patch({ introStep: -1 });
+      if (playIntro) showHint();
+      return;
+    }
+    patch({ introStep: next });
+    const last = next === INTRO_LINES.length - 1;
+    if (last) scene?.slamDoor();
+    introTimer = window.setTimeout(advanceIntro, (last ? BALANCE.opening.finalCaptionSeconds : BALANCE.opening.captionSeconds) * MS_PER_SECOND);
+  };
+  if (playIntro) introTimer = window.setTimeout(advanceIntro, BALANCE.opening.captionSeconds * MS_PER_SECOND);
+
+  const select = (id: string | null) => {
+    if (ui.value.introStep >= 0) return;
+    if (id) {
+      window.clearTimeout(hintTimer);
+      patch({ selected: id, hint: null });
+    } else patch({ selected: null });
+  };
+
   const uiRoot = document.getElementById("ui");
   const sceneHost = document.getElementById("scene");
   if (!uiRoot || !sceneHost) throw new Error("index.html is missing #ui or #scene");
-  render(<App snapshots={snapshots} t={t} locale={locale.code} />, uiRoot);
+  render(
+    <App snapshots={snapshots} ui={ui} t={t} locale={locale.code} onIntroTap={advanceIntro} onCloseCard={() => select(null)} />,
+    uiRoot,
+  );
 
-  // The renderer is decoration in M0: if WebGL is unavailable the dial still runs.
-  let scene: ShelterScene | null = null;
+  // If WebGL is unavailable the HUD still runs without the scene.
   try {
-    scene = await ShelterScene.create(sceneHost);
+    scene = await ShelterScene.create(sceneHost, {
+      founders: FOUNDERS,
+      doorOpen: playIntro,
+      onDwellerTap: (id) => select(id),
+      onBackgroundTap: () => select(null),
+    });
   } catch (error) {
-    console.warn("[render] PixiJS failed to start; continuing without the backdrop", error);
+    console.warn("[render] PixiJS failed to start; continuing without the scene", error);
   }
 
   window.__surfaceDay = {
@@ -64,15 +119,11 @@ async function main(): Promise<void> {
     locale: locale.code,
     snapshot: () => sim.snapshot(),
     renderer: scene ? "pixi" : "none",
+    dwellerPoint: (id) => scene?.dwellerPoint(id) ?? null,
   };
 
   if (debugYear === null) {
-    saves.startAutosave({
-      intervalMs: AUTOSAVE_INTERVAL_MS,
-      getData: () => sim.save(),
-      document,
-      window,
-    });
+    saves.startAutosave({ intervalMs: AUTOSAVE_INTERVAL_MS, getData: () => sim.save(), document, window });
   }
 
   const clock = new FixedStepClock({
@@ -85,16 +136,13 @@ async function main(): Promise<void> {
 
   let last = performance.now();
   const frame = (now: number) => {
+    const dt = Math.min((now - last) / MS_PER_SECOND, BALANCE.time.maxFrameSeconds);
     const steps = clock.advance((now - last) / MS_PER_SECOND, () => sim.step());
     last = now;
-    if (steps > 0) {
-      const snap = sim.snapshot();
-      snapshots.set(snap);
-      scene?.update(snap);
-    }
+    if (steps > 0) snapshots.set(sim.snapshot());
+    scene?.frame(dt, snapshots.value, ui.value.selected, ui.value.hint);
     requestAnimationFrame(frame);
   };
-  scene?.update(snapshots.value);
   requestAnimationFrame(frame);
 }
 

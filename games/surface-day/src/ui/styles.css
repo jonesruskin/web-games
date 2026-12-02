@@ -1,5 +1,5 @@
-/* Surface Day UI. Palette: GDD Section 18. Sizes scale with the viewport so the
-   same layout is readable at 800×450 (14px+ body text) up to 1920×1080. */
+/* Surface Day UI. Palette: GDD Section 18. The root font scales with the viewport
+   (same formula as render/layout.ts) so 800×450 keeps 14px+ text. */
 :root {
   --ink: #1f4e5a;
   --warning: #d9483b;
@@ -26,12 +26,17 @@ body {
   user-select: none;
   -webkit-user-select: none;
   touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
 }
 
 #scene,
 #ui {
   position: fixed;
   inset: 0;
+}
+
+#ui {
+  pointer-events: none;
 }
 
 #scene canvas {
@@ -43,143 +48,381 @@ body {
 .hud {
   position: absolute;
   inset: 0;
-  pointer-events: none;
 }
 
-/* The dial sits in the right half; the shelter cutaway fills the left half. */
-.hud-right {
+.play-layer {
+  position: absolute;
+  inset: 0;
+  transition: opacity 0.6s ease;
+}
+
+.play-layer--hidden {
+  opacity: 0;
+  visibility: hidden;
+}
+
+/* ── Top bar (GDD Section 18: one persistent top bar) ── */
+.top-bar {
   position: absolute;
   top: 0;
-  bottom: 0;
-  left: 52%;
-  right: 3%;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 0.9em;
-}
-
-.dial-card {
-  width: min(100%, 19em);
-  padding: 0.8em 1.1em 1em;
-  background: var(--paper);
-  border: 0.14em solid var(--ink);
-  border-radius: 0.6em;
-  box-shadow: 0.3em 0.3em 0 var(--riso-red);
-  text-align: center;
-  font-variant-numeric: tabular-nums;
-}
-
-.dial-title {
-  margin: 0;
-  font-size: 1em;
-  font-weight: 700;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-}
-
-.dial-face {
-  position: relative;
-  margin: 0.2em auto 0;
-  width: 100%;
-}
-
-.gauge {
-  display: block;
-  width: 100%;
-  height: auto;
-}
-
-.gauge-track {
-  fill: none;
-  stroke: var(--paper-deep);
-  stroke-width: 12;
-  stroke-linecap: round;
-}
-
-.gauge-healed {
-  fill: none;
-  stroke: var(--healing);
-  stroke-width: 12;
-  stroke-linecap: round;
-}
-
-.gauge-healed--early {
-  stroke: var(--warning);
-  stroke-opacity: 0.35;
-}
-
-.gauge-tick {
-  stroke: var(--ink);
-  stroke-width: 2.5;
-  stroke-linecap: round;
-}
-
-.gauge-needle {
-  stroke: var(--warning);
-  stroke-width: 5;
-  stroke-linecap: round;
-}
-
-.gauge-needle-shadow {
-  stroke: var(--ink);
-  stroke-opacity: 0.35;
-  stroke-width: 5;
-  stroke-linecap: round;
-}
-
-.dial-dose {
-  position: absolute;
   left: 0;
   right: 0;
-  bottom: 0;
-  font-size: 2.9em;
-  font-weight: 700;
-  line-height: 1;
-  text-shadow: 0.05em 0.035em 0 var(--riso-red);
-}
-
-.dial-row {
-  margin-top: 0.55em;
+  height: 3.2rem;
   display: flex;
-  justify-content: center;
-  flex-wrap: wrap;
-  column-gap: 0.45em;
-  font-size: 1em;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0 1rem;
+  background: var(--paper);
+  border-bottom: 0.14rem solid var(--ink);
+  box-shadow: 0 0.18rem 0 var(--riso-red);
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 
-.dial-sep {
-  color: var(--warning);
+.top-left {
+  display: flex;
+  align-items: baseline;
+  gap: 1rem;
   font-weight: 700;
 }
 
-.dial-threshold {
-  margin-top: 0.35em;
-  font-size: 1em;
+.top-dwellers {
+  font-weight: 400;
+}
+
+.top-dose {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.top-dose-label {
+  font-size: 1rem;
+}
+
+.top-dose-value {
+  font-size: 1.5rem;
+  line-height: 1;
+  min-width: 2.2em;
+  text-align: right;
+  text-shadow: 0.05em 0.035em 0 var(--riso-red);
+}
+
+.top-halving {
+  padding-left: 0.6rem;
+  border-left: 0.1rem solid var(--ink);
+}
+
+.mini-gauge {
+  width: 2.2rem;
+  height: 1.3rem;
+}
+
+.mini-gauge-track {
+  fill: none;
+  stroke: var(--ink);
+  stroke-width: 3;
+  stroke-linecap: round;
+}
+
+.mini-gauge-needle {
+  stroke: var(--warning);
+  stroke-width: 3;
+  stroke-linecap: round;
+}
+
+.mini-gauge-hub {
+  fill: var(--ink);
+}
+
+.geiger {
+  width: 0.7rem;
+  height: 0.7rem;
+  border-radius: 50%;
+  background: var(--warning);
+  opacity: 0.2;
+}
+
+.geiger--on {
+  animation: geiger 0.12s ease-out;
+}
+
+@keyframes geiger {
+  from {
+    opacity: 1;
+    transform: scale(1.35);
+  }
+  to {
+    opacity: 0.2;
+    transform: scale(1);
+  }
+}
+
+/* ── Labels pinned to the scene ── */
+.scene-labels > * {
+  position: absolute;
+  white-space: nowrap;
+}
+
+.place-label {
+  transform: translateX(-50%);
+  padding: 0.1rem 0.5rem;
   font-weight: 700;
+  background: var(--paper);
+  border: 0.1rem solid var(--ink);
+  border-radius: 0.3rem;
+}
+
+.ring-label {
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 0.2rem 0.55rem;
+  background: var(--paper);
+  border: 0.12rem solid var(--ink);
+  border-radius: 0.4rem;
+  box-shadow: 0.15rem 0.15rem 0 var(--riso-red);
+  line-height: 1.25;
+}
+
+.ring-name {
+  font-weight: 700;
+}
+
+.ring-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
   color: var(--warning);
 }
 
-.tagline {
-  margin: 0;
-  max-width: 22em;
-  font-size: 1em;
-  font-style: italic;
-  text-align: center;
+.ring-label--open {
+  box-shadow: 0.15rem 0.15rem 0 var(--healing);
+}
+
+.ring-label--open .ring-state {
+  color: var(--healing);
+  font-weight: 700;
+}
+
+.lock {
+  width: 0.75rem;
+  height: 0.9rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+}
+
+.room-label {
+  padding: 0 0.4rem;
+  background: var(--ink);
+  color: var(--paper);
+  border-radius: 0.2rem;
+  font-size: 1rem;
   line-height: 1.35;
 }
 
-.build-label {
+.room-label--empty {
+  background: rgba(31, 78, 90, 0.55);
+}
+
+/* ── Side panel: goal and founder cards ── */
+.side-panel {
   position: absolute;
-  left: 1em;
-  bottom: 0.7em;
-  margin: 0;
-  padding: 0.15em 0.6em;
-  font-size: 1em;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 0.6rem;
+}
+
+.card {
+  pointer-events: auto;
+  padding: 0.7rem 0.9rem;
   background: var(--paper);
-  border: 0.1em solid var(--ink);
-  border-radius: 1em;
-  opacity: 0.85;
+  border: 0.14rem solid var(--ink);
+  border-radius: 0.6rem;
+  box-shadow: 0.3rem 0.3rem 0 var(--riso-red);
+  line-height: 1.3;
+}
+
+.card p,
+.card h2 {
+  margin: 0;
+}
+
+.card-kicker {
+  font-size: 1rem;
+  font-weight: 700;
+  color: var(--warning);
+}
+
+.goal-main {
+  margin-top: 0.15rem !important;
+  font-size: 1.15rem;
+  font-weight: 700;
+}
+
+.goal-when {
+  margin-top: 0.1rem !important;
+}
+
+.goal-bar {
+  margin-top: 0.5rem;
+  height: 0.55rem;
+  border: 0.1rem solid var(--ink);
+  border-radius: 1rem;
+  overflow: hidden;
+  background: var(--paper-deep);
+}
+
+.goal-bar-fill {
+  height: 100%;
+  background: var(--warning);
+}
+
+.goal-eta {
+  margin-top: 0.3rem !important;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.goal-why {
+  margin-top: 0.4rem !important;
+  font-style: italic;
+}
+
+.dweller-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.dweller-name {
+  font-size: 1.15rem;
+}
+
+.close-btn {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  margin: -0.4rem -0.5rem -0.4rem 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font-size: 1.6rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.dweller-role {
+  font-style: italic;
+}
+
+.traits {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin: 0.55rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.trait {
+  padding: 0.1rem 0.5rem;
+  border: 0.1rem solid var(--ink);
+  border-radius: 1rem;
+  background: var(--paper-deep);
+}
+
+.trait--flaw {
+  border-color: var(--warning);
+  color: var(--warning);
+}
+
+.build-label {
+  margin: 0;
+  align-self: flex-end;
+  opacity: 0.7;
+}
+
+/* ── Opening hint ── */
+.hint {
+  position: absolute;
+  margin: 0;
+  transform: translate(-50%, -100%);
+  padding: 0.25rem 0.7rem;
+  background: var(--warning);
+  color: var(--paper);
+  font-weight: 700;
+  border-radius: 1rem;
+  white-space: nowrap;
+  animation: hint-bob 1.2s ease-in-out infinite;
+}
+
+.hint::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  bottom: -0.45rem;
+  transform: translateX(-50%);
+  border: 0.3rem solid transparent;
+  border-top: 0.3rem solid var(--warning);
+}
+
+@keyframes hint-bob {
+  50% {
+    transform: translate(-50%, calc(-100% - 0.25rem));
+  }
+}
+
+/* ── Cold open ── */
+.intro {
+  position: absolute;
+  inset: 0;
+  pointer-events: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  padding: 0 1.5rem 9vh;
+  background: linear-gradient(to top, rgba(31, 78, 90, 0.88) 0%, rgba(31, 78, 90, 0.45) 45%, rgba(31, 78, 90, 0.15) 100%);
+  cursor: pointer;
+}
+
+.intro-line {
+  margin: 0;
+  color: var(--paper);
+  font-size: 1.45rem;
+  font-weight: 700;
+  text-align: center;
+  text-shadow: 0.08em 0.06em 0 rgba(217, 72, 59, 0.7);
+  animation: intro-in 0.6s ease-out;
+}
+
+.intro-line--final {
+  font-size: 1.7rem;
+}
+
+.intro-continue {
+  margin: 0.8rem 0 0;
+  color: var(--paper);
+  opacity: 0.75;
+}
+
+@keyframes intro-in {
+  from {
+    opacity: 0;
+    transform: translateY(0.6rem);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hint,
+  .intro-line,
+  .geiger--on {
+    animation: none;
+  }
 }

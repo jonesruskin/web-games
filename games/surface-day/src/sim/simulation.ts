@@ -1,7 +1,7 @@
 import type { RngState } from "@studio/core";
 import { Rng } from "@studio/core";
 import type { DoseThreshold } from "../content/balance";
-import { dominantGroup, nextHalvingYear, nextThreshold, surfaceDose } from "./radiation";
+import { dominantGroup, geigerTicksPerSecond, nextHalvingYear, nextThreshold, surfaceDose, yearWhenDoseAtMost } from "./radiation";
 import { activeSecondsBetween, yearAtTick } from "./time";
 
 /** Everything needed to restore a simulation exactly. Plain JSON. */
@@ -21,6 +21,9 @@ export interface SimSnapshot {
   /** Real seconds of active play until the next halving. */
   readonly secondsToNextHalving: number;
   readonly nextThreshold: DoseThreshold | null;
+  /** Real seconds of active play until the next threshold opens (null if none left). */
+  readonly secondsToNextThreshold: number | null;
+  readonly geigerTicksPerSecond: number;
 }
 
 /**
@@ -59,6 +62,8 @@ export class Simulation {
     const year = yearAtTick(this.tickCount);
     const dose = surfaceDose(year);
     const halving = nextHalvingYear(year);
+    const threshold = nextThreshold(dose);
+    const thresholdYear = threshold ? yearWhenDoseAtMost(threshold.dose, year) : null;
     return {
       tick: this.tickCount,
       year,
@@ -66,7 +71,9 @@ export class Simulation {
       dominantGroupId: dominantGroup(year).id,
       nextHalvingYear: halving,
       secondsToNextHalving: activeSecondsBetween(year, halving),
-      nextThreshold: nextThreshold(dose),
+      nextThreshold: threshold,
+      secondsToNextThreshold: thresholdYear === null ? null : activeSecondsBetween(year, thresholdYear),
+      geigerTicksPerSecond: geigerTicksPerSecond(dose),
     };
   }
 

@@ -52,6 +52,8 @@ export const BALANCE = {
       /** Surface Day with no research needs raw dose ≤ 2. */
       { id: "surfaceDay", dose: 2 },
     ] as readonly DoseThreshold[],
+    /** Numeric solver for "when will the dose reach X?" (dose only ever falls). */
+    solver: { maxYearsAhead: 2000, iterations: 60 },
     /** Surface Day: effective dose ≤ 2 (GDD Section 5). Used from M4. */
     surfaceDay: {
       maxEffectiveDose: 2,
@@ -60,6 +62,23 @@ export const BALANCE = {
       radHardyMajorityFactor: 0.8,
       radHardyMajorityShare: 0.5,
     },
+  },
+
+  /** Geiger counter (GDD Section 18): ticks per second = dose ÷ 100, clamped 0.2–8. */
+  geiger: {
+    dosePerTickPerSecond: 100,
+    minTicksPerSecond: 0.2,
+    maxTicksPerSecond: 8,
+  },
+
+  /** The opening (GDD Section 3). */
+  opening: {
+    /** Each story caption of the cold open stays this long unless tapped. */
+    captionSeconds: 2.8,
+    /** The last line ("6 people. 1 door…") holds longer, after the door slams. */
+    finalCaptionSeconds: 3.6,
+    /** "Every scripted beat has a 6-second auto-advance if the player ignores it." */
+    beatAutoAdvanceSeconds: 6,
   },
 
   /** Saves (games/surface-day/CLAUDE.md, hard rule 6). */

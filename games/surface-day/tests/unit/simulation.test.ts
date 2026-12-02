@@ -23,6 +23,13 @@ describe("time model — GDD Section 5", () => {
     expect(opened).toBeLessThan(25.5);
   });
 
+  it("counts down to Ring 1 opening about 5 minutes in (GDD Section 4)", () => {
+    const snap = Simulation.create(1).snapshot();
+    expect(snap.nextThreshold?.id).toBe("ring1");
+    expect(snap.secondsToNextThreshold! / 60).toBeCloseTo(5.16, 1); // (3.99 − 0.55) × 90 s
+    expect(Simulation.create(1, tickAtYear(200)).snapshot().secondsToNextThreshold).toBeNull();
+  });
+
   it("puts the first halving 40 s into the session (GDD Section 3)", () => {
     const sim = Simulation.create(1);
     expect(Math.floor(sim.snapshot().secondsToNextHalving)).toBe(40);

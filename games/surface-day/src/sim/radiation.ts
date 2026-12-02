@@ -4,6 +4,7 @@ import { BALANCE } from "../content/balance";
 const GROUPS = BALANCE.radiation.isotopeGroups;
 const THRESHOLDS = BALANCE.radiation.thresholds;
 const HALF = 0.5;
+const SOLVER = BALANCE.radiation.solver;
 
 /** Dose one isotope group contributes at a game year. */
 export function groupDose(group: IsotopeGroup, year: number): number {
@@ -41,4 +42,31 @@ export function nextThreshold(
 ): DoseThreshold | null {
   for (const t of thresholds) if (dose > t.dose) return t;
   return null;
+}
+
+/**
+ * The game year at which the raw surface dose first falls to `target` or below,
+ * searching forward from `fromYear`. Null if it never gets there (within the solver's range).
+ */
+export function yearWhenDoseAtMost(
+  target: number,
+  fromYear: number,
+  groups: readonly IsotopeGroup[] = GROUPS,
+): number | null {
+  if (surfaceDose(fromYear, groups) <= target) return fromYear;
+  let lo = fromYear;
+  let hi = fromYear + SOLVER.maxYearsAhead;
+  if (surfaceDose(hi, groups) > target) return null;
+  for (let i = 0; i < SOLVER.iterations; i++) {
+    const mid = lo + (hi - lo) * HALF;
+    if (surfaceDose(mid, groups) > target) lo = mid;
+    else hi = mid;
+  }
+  return hi;
+}
+
+/** Geiger clicks per second for a dose (GDD Section 18). */
+export function geigerTicksPerSecond(dose: number): number {
+  const g = BALANCE.geiger;
+  return Math.min(g.maxTicksPerSecond, Math.max(g.minTicksPerSecond, dose / g.dosePerTickPerSecond));
 }

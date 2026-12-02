@@ -2,6 +2,14 @@
 
 Newest entry first.
 
+## 0.2.0 — M0 owner feedback round 1 (2026-12-02)
+
+- Cold open: the Long Hour story in three one-line captions, then the blast door slams shut ("6 people. 1 door. The surface will heal, in time."). Tap to skip; new runs only.
+- The shelter now looks like a bunker: concrete shell, access shaft and ladder, blast door, air vent, layered soil, and five furnished, labelled rooms plus undug rock.
+- The six founders, drawn from face parts, walk about their rooms. Tap one to see their GDD card (life before, three traits). A hint points at Mira first.
+- The surface tells the story: falling ash, an empty town, bare trees and a dim sun. The three rings are landmarks on the horizon with lock labels that open as the dose falls.
+- New top bar (generation, year, dwellers, surface dose, Geiger lamp, next halving) and a Next goal card with a progress bar and a live countdown to the next ring.
+
 ## 0.1.1 — M0 follow-up (2026-12-02)
 
 - Private preview link for playtesting without GitHub (`pnpm --filter surface-day build:preview`).
