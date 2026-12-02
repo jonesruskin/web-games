@@ -51,10 +51,10 @@ describe("production and consumption (GDD Section 7)", () => {
 
   it("raises caps with each Storage, scaled by level", () => {
     const { sim, s } = fresh();
-    s.rooms.push({ id: 999, type: "storage", floor: 1, col: 2, level: 2, buildTicks: 0 });
+    s.rooms.push({ id: 999, type: "storage", floor: 1, col: 2, level: 2, buildTicks: 0, charge: 0 });
     sim.command({ type: "assign", dweller: founder(s, "mira").id, room: null }); // force a recalc
-    expect(sim.derived.caps.food).toBeCloseTo(150 + 250 * 1.6, 6);
-    expect(sim.derived.caps.scrap).toBeCloseTo(200 + 300 * 1.6, 6);
+    expect(sim.derived.caps.food).toBeCloseTo(150 + 250 * 1.35, 6);
+    expect(sim.derived.caps.scrap).toBeCloseTo(200 + 300 * 1.35, 6);
   });
 });
 

@@ -1,105 +1,177 @@
 /**
- * Expeditions, core only (GDD Section 10): a timed trip to an open ring that
- * trades radiation dose for scrap. Event cards, story cards and Wanderers are M3.
+ * Expeditions as Geiger Sweeps (GDD Sections 10 and 23). A scout searches a fogged
+ * grid. Each uncovered tile adds radiation dose and may hold loot; hidden hotspots add
+ * much more. Uncovered tiles show how many hotspots are next to them. The player banks
+ * whenever they like; past 50 dose the scout comes home sick, at 100 they are forced
+ * back with a 30% chance of being lost to the storm (GDD rule).
  */
 import type { Rng } from "@studio/core";
 import { BALANCE } from "../content/balance";
-import { RINGS } from "../content/shelter";
+import { ZONES, type LootKind, type ZoneId } from "../content/zones";
 import { logEvent, pass } from "./life";
-import { dwellerById, hasTrait, isChild, isReady, workerSlots, yearOf } from "./queries";
+import { caps, dwellerById, hasTrait, isChild, yearOf } from "./queries";
 import { surfaceDose } from "./radiation";
-import type { Dweller, ExpeditionResult, RingId, SimState } from "./state";
-import { minutesToTicks } from "./units";
+import type { Dweller, Resources, SimState, SweepOutcome, SweepRun, Tile } from "./state";
+import { minutesToTicks, TICKS_PER_SECOND } from "./units";
 
 const X = BALANCE.expeditions;
+type LootRow = readonly [LootKind, number, number, number];
 
-export type ExpeditionError = "ringClosed" | "noAirlock" | "partyTooBig" | "emptyParty" | "notEnoughSuits" | "memberUnavailable" | "expeditionUnderway";
+export type ExpeditionError = "zoneClosed" | "airlockRecharging" | "memberUnavailable" | "expeditionUnderway" | "noRun" | "badTile" | "notReachable";
 
-export function isRingOpen(s: SimState, ring: RingId): boolean {
-  const thresholdId = RINGS.find((r) => r.id === ring)?.threshold;
-  const t = BALANCE.radiation.thresholds.find((x) => x.id === thresholdId);
+export function isZoneOpen(s: SimState, zone: ZoneId): boolean {
+  const z = ZONES.find((x) => x.id === zone);
+  if (!z) return false;
+  if (z.threshold === null) return true;
+  const t = BALANCE.radiation.thresholds.find((x) => x.id === z.threshold);
   return !!t && surfaceDose(yearOf(s)) <= t.dose;
 }
 
-export function partySize(s: SimState): number {
-  const airlock = s.rooms.find((r) => r.type === "airlock" && isReady(r));
-  return airlock ? workerSlots(airlock) : 0;
-}
+/** Ring check kept for the shelter view's labels. */
+export const isRingOpen = (s: SimState, ring: "ring1" | "ring2" | "ring3"): boolean => isZoneOpen(s, ring);
 
-/** The dose one member would take on this trip (GDD formula). */
-export function tripDose(doseNow: number, ring: RingId, d: Dweller): number {
-  const r = X.rings[ring];
+/** Dose for one step into the fog for this scout, right now. */
+export function tileDose(doseNow: number, zone: ZoneId, d: Dweller): number {
   let traits = 1;
   if (hasTrait(d, "radHardy")) traits *= X.radHardy;
   if (hasTrait(d, "clumsy")) traits *= X.clumsy;
   if (hasTrait(d, "geigerSense")) traits *= X.geigerSense;
-  return doseNow * tripMinutes(ring, [d]) * r.hotspot * X.suitMk1 * traits * X.doseFactor;
+  return doseNow * X.zones[zone].exposure * traits;
 }
 
-export function tripMinutes(ring: RingId, party: readonly Dweller[]): number {
-  const base = X.rings[ring].tripMinutes;
-  return party.some((d) => hasTrait(d, "pathfinder")) ? base * X.pathfinderSpeed : base;
-}
-
-export function startExpedition(s: SimState, ring: RingId, memberIds: readonly number[]): ExpeditionError | null {
-  if (s.expedition) return "expeditionUnderway";
-  if (!isRingOpen(s, ring)) return "ringClosed";
-  const slots = partySize(s);
-  if (slots === 0) return "noAirlock";
-  if (memberIds.length === 0) return "emptyParty";
-  if (memberIds.length > slots) return "partyTooBig";
-  if (memberIds.length > s.suits) return "notEnoughSuits";
-  const members: Dweller[] = [];
-  for (const id of new Set(memberIds)) {
-    const d = dwellerById(s, id);
-    if (!d || d.away || d.sickness > 0 || isChild(s, d)) return "memberUnavailable";
-    members.push(d);
+export function neighbours(i: number, diagonal: boolean): number[] {
+  const c = i % X.cols;
+  const r = Math.floor(i / X.cols);
+  const out: number[] = [];
+  for (let dr = -1; dr <= 1; dr++) {
+    for (let dc = -1; dc <= 1; dc++) {
+      if ((dr === 0 && dc === 0) || (!diagonal && dr !== 0 && dc !== 0)) continue;
+      const rr = r + dr;
+      const cc = c + dc;
+      if (rr >= 0 && rr < X.rows && cc >= 0 && cc < X.cols) out.push(rr * X.cols + cc);
+    }
   }
-  for (const d of members) d.away = true;
-  s.expedition = {
-    ring,
-    members: members.map((d) => d.id),
-    doseAtDeparture: surfaceDose(yearOf(s)),
-    ticksLeft: minutesToTicks(tripMinutes(ring, members)),
-  };
+  return out;
+}
+
+/** The tile the scout enters from: bottom row, middle. */
+const HALF = 0.5;
+export const ENTRANCE = (X.rows - 1) * X.cols + Math.floor(X.cols * HALF);
+
+function makeGrid(rng: Rng, zone: ZoneId, scavenger: boolean): Tile[] {
+  const z = X.zones[zone];
+  const count = X.cols * X.rows;
+  // Hotspots never sit on or right next to the entrance, so the first step is a choice, not a trap.
+  const safe = new Set([ENTRANCE, ...neighbours(ENTRANCE, false)]);
+  const candidates = rng.shuffle(Array.from({ length: count }, (_, i) => i).filter((i) => !safe.has(i)));
+  const hot = new Set(candidates.slice(0, z.hotspots));
+  const table = z.loot as readonly LootRow[];
+  const tiles: Tile[] = [];
+  for (let i = 0; i < count; i++) {
+    if (hot.has(i)) {
+      tiles.push({ kind: "hotspot", loot: "nothing", amount: 0, near: 0, revealed: false });
+      continue;
+    }
+    const row = rng.weighted(table.map((r) => [r, r[1]] as const));
+    let amount = row[0] === "nothing" ? 0 : rng.int(row[2], row[3]);
+    if (scavenger) amount = Math.round(amount * X.scavengerLoot);
+    tiles.push({ kind: "find", loot: i === ENTRANCE ? "nothing" : row[0], amount: i === ENTRANCE ? 0 : amount, near: 0, revealed: false });
+  }
+  for (let i = 0; i < count; i++) {
+    const t = tiles[i];
+    if (t) t.near = neighbours(i, true).filter((n) => hot.has(n)).length;
+  }
+  return tiles;
+}
+
+export function startSweep(s: SimState, rng: Rng, zone: ZoneId, scoutId: number): ExpeditionError | null {
+  if (s.sweep) return "expeditionUnderway";
+  if (!isZoneOpen(s, zone)) return "zoneClosed";
+  if (s.tick < s.airlockReadyTick) return "airlockRecharging";
+  const d = dwellerById(s, scoutId);
+  if (!d || d.away || d.sickness > 0 || isChild(s, d)) return "memberUnavailable";
+  d.away = true;
+  const tiles = makeGrid(rng, zone, hasTrait(d, "scavenger"));
+  const entrance = tiles[ENTRANCE];
+  if (entrance) entrance.revealed = true;
+  s.sweep = { zone, scout: d.id, tiles, dose: 0, loot: { food: 0, water: 0, scrap: 0, knowledge: 0 }, freeSteps: hasTrait(d, "pathfinder") ? 1 : 0, startTick: s.tick };
+  s.stats.expeditions++;
   s.firstExpedition = true;
   s.stats.firstExpeditionTick ??= s.tick;
   return null;
 }
 
-export function updateExpedition(s: SimState, rng: Rng): void {
-  const e = s.expedition;
-  if (!e || --e.ticksLeft > 0) return;
-  s.expedition = null;
-  const members = e.members.map((id) => dwellerById(s, id)).filter((d): d is Dweller => !!d);
-  const r = X.rings[e.ring];
-  let scrap = rng.int(r.scrapMin, r.scrapMax);
-  if (members.some((d) => hasTrait(d, "scavenger"))) scrap = Math.round(scrap * X.scavengerScrap);
-  const doses: ExpeditionResult["doses"][number][] = [];
-  for (const d of members) {
+/** A tile can be searched if it's hidden and next to one already searched. */
+export function canReveal(run: SweepRun, i: number): boolean {
+  const t = run.tiles[i];
+  return !!t && !t.revealed && neighbours(i, false).some((n) => run.tiles[n]?.revealed);
+}
+
+export interface RevealResult {
+  readonly tile: Tile;
+  readonly dose: number;
+  readonly forced: boolean;
+}
+
+export function revealTile(s: SimState, rng: Rng, i: number): RevealResult | ExpeditionError {
+  const run = s.sweep;
+  if (!run) return "noRun";
+  const t = run.tiles[i];
+  if (!t || t.revealed) return "badTile";
+  if (!canReveal(run, i)) return "notReachable";
+  const d = dwellerById(s, run.scout);
+  if (!d) return "noRun";
+  t.revealed = true;
+  s.stats.tilesRevealed++;
+  const step = tileDose(surfaceDose(yearOf(s)), run.zone, d);
+  let dose = run.freeSteps > 0 ? 0 : step;
+  if (run.freeSteps > 0) run.freeSteps--;
+  if (t.kind === "hotspot") {
+    dose += step * X.zones[run.zone].hotspotMultiplier;
+    s.stats.hotspotsHit++;
+  } else if (t.loot !== "nothing") {
+    const key: keyof Resources = t.loot === "cache" ? "scrap" : t.loot;
+    run.loot[key] += t.amount;
+  }
+  run.dose += dose;
+  const forced = run.dose >= X.severeFrom;
+  if (forced) endSweep(s, rng);
+  return { tile: t, dose, forced };
+}
+
+/** Bring the scout home with what they found (also called when forced back). */
+export function endSweep(s: SimState, rng: Rng): SweepOutcome | ExpeditionError {
+  const run = s.sweep;
+  if (!run) return "noRun";
+  s.sweep = null;
+  s.airlockReadyTick = s.tick + X.zones[run.zone].rechargeSeconds * TICKS_PER_SECOND;
+  const d = dwellerById(s, run.scout);
+  let outcome: SweepOutcome = "fine";
+  if (run.dose >= X.severeFrom) outcome = rng.chance(X.severeLostChance) ? "lost" : "severe";
+  else if (run.dose >= X.sickFrom) outcome = "sick";
+  const banked = outcome !== "lost";
+  if (d) {
     d.away = false;
-    const dose = tripDose(e.doseAtDeparture, e.ring, d);
-    d.lifetimeDose += dose;
-    let outcome: "fine" | "sick" | "severe" | "lost" = "fine";
-    if (dose >= X.severeFrom) {
-      outcome = rng.chance(X.severeLostChance) ? "lost" : "severe";
-    } else if (dose >= X.sickFrom) outcome = "sick";
+    d.lifetimeDose += run.dose;
     if (outcome === "sick") d.sickness = Math.max(d.sickness, minutesToTicks(X.sickMinutes));
     if (outcome === "severe") d.sickness = Math.max(d.sickness, minutesToTicks(X.severeSickMinutes));
-    doses.push({ dweller: d.id, dose, outcome });
   }
-  s.resources.scrap += scrap;
-  s.stats.expeditions++;
-  s.stats.scrapFromExpeditions += scrap;
-  const result: ExpeditionResult = { tick: s.tick, ring: e.ring, scrap, doses };
-  logEvent(s, { tick: s.tick, type: "expeditionReturned", result });
-  for (const x of doses) {
-    if (x.outcome !== "lost") continue;
-    const d = dwellerById(s, x.dweller);
-    if (d) {
-      s.stats.lostToStorm++;
-      logEvent(s, { tick: s.tick, type: "lostToStorm", dweller: d.id });
-      pass(s, d, true);
-    }
+  s.stats.zoneSweeps[run.zone] = (s.stats.zoneSweeps[run.zone] ?? 0) + 1;
+  if (banked) {
+    // Loot is stored within caps; anything over a cap is lost (build Storage!).
+    const c = caps(s);
+    s.resources.food = Math.min(c.food, s.resources.food + run.loot.food);
+    s.resources.water = Math.min(c.water, s.resources.water + run.loot.water);
+    s.resources.scrap = Math.min(c.scrap, s.resources.scrap + run.loot.scrap);
+    s.resources.knowledge += run.loot.knowledge;
+    s.stats.scrapFromExpeditions += run.loot.scrap;
+    s.stats.bestHaul = Math.max(s.stats.bestHaul, run.loot.scrap);
   }
+  logEvent(s, { tick: s.tick, type: "expeditionReturned", result: { zone: run.zone, scout: run.scout, loot: banked ? { ...run.loot } : { food: 0, water: 0, scrap: 0, knowledge: 0 }, dose: run.dose, outcome } });
+  if (outcome === "lost" && d) {
+    s.stats.lostToStorm++;
+    logEvent(s, { tick: s.tick, type: "lostToStorm", dweller: d.id });
+    pass(s, d, true);
+  }
+  return outcome;
 }

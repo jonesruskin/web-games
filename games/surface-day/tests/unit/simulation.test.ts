@@ -69,7 +69,8 @@ describe("Simulation determinism with commands", () => {
     for (let i = 0; i < 20 * 600; i++) {
       if (i === 700) sim.command({ type: "build", room: "storage", floor: 1, col: 2 });
       if (i === 900) sim.command({ type: "introduce", a: ids[2]!, b: ids[3]! });
-      if (i === 3200) sim.command({ type: "expedition", ring: "ring1", members: [ids[5]!] });
+      if (i === 3200) sim.command({ type: "sweep", zone: "stacks", scout: ids[5]! });
+      if (i > 3200 && i < 3260 && i % 10 === 0) sim.command({ type: "reveal", tile: 17 - (i - 3200) / 10 });
       sim.step();
     }
     return sim;

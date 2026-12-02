@@ -4,7 +4,7 @@
  */
 import { BALANCE } from "../content/balance";
 import { TRAITS } from "../content/traits";
-import { caps, hasTrait, isChild, isElder, isReady, levelMultiplier, totalBeds } from "./queries";
+import { bedsIn, caps, hasTrait, isChild, isElder, isReady, levelMultiplier, totalBeds } from "./queries";
 import type { Dweller, Resources, Room, SimState } from "./state";
 import { minutesToTicks, perTick } from "./units";
 
@@ -43,7 +43,7 @@ export function assignHomes(s: SimState): void {
   for (const d of s.dwellers) {
     if (d.home !== null) continue;
     for (const q of quarters) {
-      const beds = BALANCE.rooms.quarters.beds[q.level - 1] ?? 0;
+      const beds = bedsIn(q);
       if ((used.get(q.id) ?? 0) < beds) {
         d.home = q.id;
         used.set(q.id, (used.get(q.id) ?? 0) + 1);

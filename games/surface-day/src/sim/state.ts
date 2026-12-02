@@ -5,6 +5,7 @@
 import type { RngState } from "@studio/core";
 import type { FaceLook } from "../content/faces";
 import type { RoomType } from "../content/rooms";
+import type { LootKind, ZoneId } from "../content/zones";
 import type { TraitId } from "../content/traits";
 
 export interface Resources {
@@ -22,6 +23,8 @@ export interface Room {
   level: number;
   /** Ticks until a build or upgrade finishes. 0 = working. */
   buildTicks: number;
+  /** Rush charges (GDD Section 23). */
+  charge: number;
 }
 
 export interface Dweller {
@@ -55,25 +58,41 @@ export interface Dweller {
   cameOfAge: boolean;
   /** Radiation collected over a lifetime (every 25 costs a year, GDD Section 10). */
   lifetimeDose: number;
-  /** On an expedition (can't work). */
+  /** Out on a sweep (can't work). */
   away: boolean;
 }
 
 export type RingId = "ring1" | "ring2" | "ring3";
 
-export interface Expedition {
-  readonly ring: RingId;
-  readonly members: readonly number[];
-  /** Surface dose when they left (GDD worked example uses it). */
-  readonly doseAtDeparture: number;
-  ticksLeft: number;
+/** One square of a Geiger Sweep grid (GDD Section 23). */
+export interface Tile {
+  readonly kind: "hotspot" | "find";
+  readonly loot: LootKind;
+  readonly amount: number;
+  /** Hotspots among the 8 neighbours (the Geiger clicks shown once uncovered). */
+  near: number;
+  revealed: boolean;
 }
 
+export interface SweepRun {
+  readonly zone: ZoneId;
+  readonly scout: number;
+  readonly tiles: Tile[];
+  dose: number;
+  loot: Resources;
+  /** Pathfinder: steps that cost no dose. */
+  freeSteps: number;
+  readonly startTick: number;
+}
+
+export type SweepOutcome = "fine" | "sick" | "severe" | "lost";
+
 export interface ExpeditionResult {
-  readonly tick: number;
-  readonly ring: RingId;
-  readonly scrap: number;
-  readonly doses: readonly { readonly dweller: number; readonly dose: number; readonly outcome: "fine" | "sick" | "severe" | "lost" }[];
+  readonly zone: ZoneId;
+  readonly scout: number;
+  readonly loot: Resources;
+  readonly dose: number;
+  readonly outcome: SweepOutcome;
 }
 
 export interface Bond {
@@ -123,6 +142,11 @@ export interface SimStats {
   expeditions: number;
   lostToStorm: number;
   scrapFromExpeditions: number;
+  tilesRevealed: number;
+  hotspotsHit: number;
+  bestHaul: number;
+  /** Completed sweeps per zone. */
+  zoneSweeps: Record<string, number>;
   /** Ticks with food or water at zero. */
   shortageTicks: number;
   /** Tick of the first event of each kind, for pacing (null until it happens). */
@@ -130,6 +154,8 @@ export interface SimStats {
   firstComingOfAgeTick: number | null;
   firstIllnessTick: number | null;
   firstExpeditionTick: number | null;
+  /** Rush taps that paid out. */
+  rushes: number;
 }
 
 export interface SimState {
@@ -144,13 +170,19 @@ export interface SimState {
   bonds: Bond[];
   pregnancies: Pregnancy[];
   memorials: Memorial[];
-  expedition: Expedition | null;
-  suits: number;
+  /** Missions already claimed (GDD Section 23). */
+  missionsClaimed: string[];
+  /** The Geiger Sweep in progress, if any. */
+  sweep: SweepRun | null;
+  /** The airlock's suits recharge between sweeps. */
+  airlockReadyTick: number;
   /** Ticks in a row with food or water at zero (for illness). */
   zeroStoreTicks: number;
   festivalReadyTick: number;
   /** Tick at which the opening's scripted pregnancy starts (null once done). */
   openingPregnancyTick: number | null;
+  /** Rush combo: taps in quick succession. */
+  combo: { count: number; lastTick: number };
   firstExpedition: boolean;
   stats: SimStats;
   events: SimEvent[];

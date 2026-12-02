@@ -206,5 +206,20 @@
   "error.expeditionUnderway": "Scouts are already out",
   "error.generic": "That can't be done right now",
   "surface.pick.one": "Pick 1 scout",
-  "surface.pick.other": "Pick up to {n} scouts"
+  "surface.pick.other": "Pick up to {n} scouts",
+  "mission.rushes": "Rush rooms {n} times",
+  "mission.sweeps": "Finish {n} Geiger Sweeps",
+  "mission.tiles": "Search {n} tiles",
+  "mission.births": "Welcome {n} babies",
+  "mission.couples": "Match a couple",
+  "mission.festivals": "Host a festival",
+  "mission.level": "Upgrade a room to level {n}",
+  "mission.floors": "Dig down to floor {n}",
+  "mission.population": "Grow to {n} people",
+  "mission.haul": "Bring home {n} scrap in one sweep",
+  "mission.rooms": "Build {room} ({n})",
+  "mission.zone": "Sweep {zone}",
+  "mission.title": "Goals",
+  "mission.claim": "Claim",
+  "mission.reward": "+{amount} {resource}"
 }

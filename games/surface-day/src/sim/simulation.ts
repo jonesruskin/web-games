@@ -5,7 +5,7 @@ import { OPENING_COUPLE } from "../content/opening";
 import { START_LAYOUT } from "../content/shelter";
 import { applyCommand, type Command, type CommandResult } from "./commands";
 import { applyRates, type Derived, driftMorale, recalc } from "./economy";
-import { updateExpedition } from "./expeditions";
+import { rechargeRooms } from "./rush";
 import {
   startOpeningPregnancy,
   rollPassingAge,
@@ -56,7 +56,7 @@ export function createInitialState(seed: number, startTick = 0): SimState {
   const rooms: Room[] = [];
   START_LAYOUT.forEach((row, floor) =>
     row.forEach((type, col) => {
-      if (type) rooms.push({ id: nextId++, type, floor, col, level: 1, buildTicks: 0 });
+      if (type) rooms.push({ id: nextId++, type, floor, col, level: 1, buildTicks: 0, charge: BALANCE.rush.maxCharges });
     }),
   );
   const dwellers: Dweller[] = FOUNDERS.map((f) => ({
@@ -102,10 +102,12 @@ export function createInitialState(seed: number, startTick = 0): SimState {
     bonds: [],
     pregnancies: [],
     memorials: [],
-    expedition: null,
-    suits: BALANCE.expeditions.startingSuits,
+    missionsClaimed: [],
+    sweep: null,
+    airlockReadyTick: 0,
     zeroStoreTicks: 0,
     festivalReadyTick: 0,
+    combo: { count: 0, lastTick: -1_000_000 },
     openingPregnancyTick: startTick === 0 ? BALANCE.opening.firstPregnancyAtSeconds * BALANCE.time.simStepsPerSecond : null,
     firstExpedition: false,
     stats: {
@@ -118,11 +120,16 @@ export function createInitialState(seed: number, startTick = 0): SimState {
       expeditions: 0,
       lostToStorm: 0,
       scrapFromExpeditions: 0,
+      tilesRevealed: 0,
+      hotspotsHit: 0,
+      bestHaul: 0,
+      zoneSweeps: {},
       shortageTicks: 0,
       firstBirthTick: null,
       firstComingOfAgeTick: null,
       firstIllnessTick: null,
       firstExpeditionTick: null,
+      rushes: 0,
     },
     events: [],
   };
@@ -193,14 +200,14 @@ export class Simulation {
     driftMorale(s, d);
     updateBonds(s, d);
     updatePregnancies(s, this.rng);
-    updateExpedition(s, this.rng);
+    rechargeRooms(s);
     // Births, deaths, illness and finished rooms change the rates straight away.
     if (updateBuilds(s) || s.dwellers.length !== people || s.stats.illnesses !== sick) this.dirty = true;
     s.tick++;
   }
 
   command(cmd: Command): CommandResult {
-    const result = applyCommand(this.s, cmd, this.derived);
+    const result = applyCommand(this.s, cmd, this.derived, this.rng);
     if (result.ok) this.dirty = true;
     return result;
   }

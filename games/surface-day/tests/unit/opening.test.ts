@@ -32,34 +32,10 @@ describe("homes", () => {
     const quarters = roomOf(s, "quarters");
     expect(sim.command({ type: "moveHome", dweller: kit.id, room: quarters.id })).toEqual({ ok: false, reason: "noBeds" });
     expect(sim.command({ type: "moveHome", dweller: kit.id, room: roomOf(s, "water").id })).toEqual({ ok: false, reason: "notQuarters" });
-    s.rooms.push({ id: 700, type: "quarters", floor: 1, col: 2, level: 1, buildTicks: 0 });
+    s.rooms.push({ id: 700, type: "quarters", floor: 1, col: 2, level: 1, buildTicks: 0, charge: 0 });
     expect(sim.command({ type: "moveHome", dweller: kit.id, room: 700 }).ok).toBe(true);
     runMinutes(sim, 0.1);
     expect(kit.home).toBe(700);
   });
 });
 
-describe("dangerous trips (GDD Section 10)", () => {
-  it("makes scouts sick at 50+ dose and can lose them to the storm at 100+", () => {
-    let sick = 0;
-    let lost = 0;
-    for (let seed = 1; seed <= 30; seed++) {
-      const { sim, s } = fresh(seed);
-      runMinutes(sim, 5.2);
-      // Ring 3 isn't open, so fake a brutal Ring 1 day by raising the departure dose.
-      const mira = founder(s, "mira");
-      expect(sim.command({ type: "expedition", ring: "ring1", members: [mira.id] }).ok).toBe(true);
-      (s.expedition as { doseAtDeparture: number }).doseAtDeparture = 600; // 120 dose
-      runMinutes(sim, 2.01);
-      if (s.dwellers.some((d) => d.id === mira.id)) {
-        expect(mira.sickness).toBeGreaterThan(0);
-        sick++;
-      } else lost++;
-    }
-    // 30% lost, otherwise severe sickness.
-    expect(lost).toBeGreaterThan(2);
-    expect(sick).toBeGreaterThan(lost);
-    const memorial = fresh().s.memorials;
-    expect(memorial).toHaveLength(0);
-  });
-});

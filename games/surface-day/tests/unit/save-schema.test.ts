@@ -5,8 +5,21 @@ import { Simulation } from "../../src/sim/simulation";
 import { runMinutes } from "./helpers";
 
 describe("Surface Day save schema", () => {
-  it("is at version 3 (M2: faces)", () => {
-    expect(saveMigrator.currentVersion).toBe(3);
+  it("is at version 4 (fun pass)", () => {
+    expect(saveMigrator.currentVersion).toBe(4);
+  });
+
+  it("migrates a v3 save: rooms get charges, missions start, a timed expedition comes home", () => {
+    const v4 = Simulation.create(5).save() as unknown as Record<string, unknown> & { rooms: Record<string, unknown>[]; dwellers: Record<string, unknown>[] };
+    const { combo: _c, missionsClaimed: _m, sweep: _s, airlockReadyTick: _a, ...v3 } = v4;
+    const v3state = { ...v3, rooms: v4.rooms.map(({ charge: _x, ...r }) => r), expedition: { ring: "ring1", members: [1], doseAtDeparture: 200, ticksLeft: 5 }, suits: 2 };
+    (v3state.dwellers as Record<string, unknown>[])[0]!.away = true;
+    const out = saveMigrator.migrate({ version: 3, savedAt: 1, data: v3state });
+    expect(out.version).toBe(4);
+    expect(out.data.rooms.every((r) => r.charge > 0)).toBe(true);
+    expect(out.data.missionsClaimed).toEqual([]);
+    expect(out.data.dwellers.every((d) => !d.away)).toBe(true);
+    expect((out.data as unknown as Record<string, unknown>).expedition).toBeUndefined();
   });
 
   it("migrates an M1 (v2) save by giving every dweller a face, founders their own", () => {
@@ -14,7 +27,7 @@ describe("Surface Day save schema", () => {
     v2state.dwellers = v2state.dwellers.map(({ look: _l, ...rest }) => rest);
     v2state.dwellers.push({ ...v2state.dwellers[0], id: 999, founderId: null, firstName: "Ada" });
     const out = saveMigrator.migrate({ version: 2, savedAt: 1, data: v2state });
-    expect(out.version).toBe(3);
+    expect(out.version).toBe(4);
     const mira = out.data.dwellers.find((d) => d.founderId === "mira")!;
     expect(mira.look.hair).toBe("coily");
     const ada = out.data.dwellers.find((d) => d.id === 999)!;
@@ -46,7 +59,7 @@ describe("Surface Day save schema", () => {
   it("migrates an M0 (v1) save: same seed, same time, same RNG position", () => {
     const v1 = { version: 1, savedAt: 5, data: { seed: 77, tick: 1234, rng: [1, 2, 3, 4] } };
     const out = saveMigrator.migrate(v1);
-    expect(out.version).toBe(3);
+    expect(out.version).toBe(4);
     expect(out.data.seed).toBe(77);
     expect(out.data.tick).toBe(1234);
     expect(out.data.rng).toEqual([1, 2, 3, 4]);

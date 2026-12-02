@@ -34,6 +34,14 @@ export interface RoomBalance {
   readonly beds?: readonly [number, number, number];
 }
 
+export interface MissionDef {
+  readonly id: string;
+  /** rushes | sweeps | tiles | births | couples | festivals | level | floors | population | haul | rooms:<type> | zone:<zone> */
+  readonly kind: string;
+  readonly target: number;
+  readonly reward: Partial<Record<"food" | "water" | "scrap" | "knowledge", number>>;
+}
+
 export const BALANCE = {
   /** GDD Section 5, "Clocks". */
   time: {
@@ -128,13 +136,19 @@ export const BALANCE = {
 
   building: {
     buildSeconds: 30,
-    /** Each level up costs this × the previous cost (build cost for L1→L2). */
-    upgradeCostMultiplier: 2.5,
+    /**
+     * Each level up costs this × the previous cost (build cost for L1→L2). Fun pass: 10 levels
+     * of smaller steps instead of 3 big ones, so there is always another upgrade in reach.
+     */
+    upgradeCostMultiplier: 1.8,
     /** Output (and Storage capacity, Clinic speed) multiplier per level above 1. */
-    levelOutputMultiplier: 1.6,
-    maxLevel: 3,
-    /** A new floor costs this × the floor number (floor 3 = 120). */
-    digCostPerFloor: 40,
+    levelOutputMultiplier: 1.35,
+    maxLevel: 10,
+    /** A new floor costs this × the floor number (floor 3 = 75), × digCostGrowth per floor past 3. */
+    digCostPerFloor: 25,
+    digCostGrowth: 1.3,
+    /** Each room of a type you already own makes the next one cost this much more (idle-style scaling). */
+    buildCostGrowth: 1.35,
     gridWidth: 3,
     /** Unlocks by minutes of active play (GDD Section 8). Others unlock on events. */
     unlockMinutes: { storage: 1, commons: 2, archive: 8, workshop: 8 },
@@ -231,24 +245,80 @@ export const BALANCE = {
   },
 
   /**
-   * Expeditions (GDD Section 10). M1 has the core: trips, scrap and dose.
-   * Event cards, story cards, Wanderers and special finds arrive in M3.
+   * Expeditions as Geiger Sweeps (GDD Sections 10 and 23): a push-your-luck run on a
+   * fogged grid. Every uncovered tile adds dose; hidden hotspots add much more.
    */
   expeditions: {
-    rings: {
-      ring1: { tripMinutes: 2, hotspot: 1, scrapMin: 20, scrapMax: 30 },
-      ring2: { tripMinutes: 5, hotspot: 2.5, scrapMin: 50, scrapMax: 80 },
-      ring3: { tripMinutes: 10, hotspot: 6, scrapMin: 120, scrapMax: 180 },
+    cols: 5,
+    rows: 4,
+    /**
+     * Per zone: exposure (tile dose = surface dose × exposure × traits), hotspot count and
+     * multiplier (a hotspot adds tile dose × hotspotMultiplier), airlock recharge after a run,
+     * and loot: [kind, weight, min, max].
+     */
+    zones: {
+      stacks: {
+        exposure: 0.0027,
+        hotspots: 3,
+        hotspotMultiplier: 8,
+        rechargeSeconds: 15,
+        loot: [
+          ["nothing", 22, 0, 0],
+          ["scrap", 40, 3, 6],
+          ["food", 14, 3, 6],
+          ["water", 12, 3, 6],
+          ["knowledge", 9, 2, 5],
+          ["cache", 3, 14, 24],
+        ],
+      },
+      ring1: {
+        exposure: 0.02,
+        hotspots: 4,
+        hotspotMultiplier: 6,
+        rechargeSeconds: 30,
+        loot: [
+          ["nothing", 14, 0, 0],
+          ["scrap", 40, 5, 9],
+          ["food", 14, 5, 10],
+          ["water", 12, 5, 10],
+          ["knowledge", 10, 4, 8],
+          ["cache", 10, 20, 35],
+        ],
+      },
+      ring2: {
+        exposure: 0.15,
+        hotspots: 5,
+        hotspotMultiplier: 6,
+        rechargeSeconds: 45,
+        loot: [
+          ["nothing", 10, 0, 0],
+          ["scrap", 40, 12, 20],
+          ["food", 14, 10, 18],
+          ["water", 12, 10, 18],
+          ["knowledge", 12, 8, 15],
+          ["cache", 12, 50, 80],
+        ],
+      },
+      ring3: {
+        exposure: 0.6,
+        hotspots: 6,
+        hotspotMultiplier: 6,
+        rechargeSeconds: 60,
+        loot: [
+          ["nothing", 8, 0, 0],
+          ["scrap", 40, 25, 45],
+          ["food", 12, 20, 35],
+          ["water", 12, 20, 35],
+          ["knowledge", 14, 15, 30],
+          ["cache", 14, 120, 180],
+        ],
+      },
     },
-    /** dose = D(t) × minutes × hotspot × suit × traits × 0.1 */
-    doseFactor: 0.1,
-    suitMk1: 1.0,
-    startingSuits: 2,
     radHardy: 0.6,
     clumsy: 1.25,
     geigerSense: 0.3,
-    scavengerScrap: 1.4,
-    pathfinderSpeed: 0.7,
+    /** Scavenger finds 40% more; Pathfinder's first step into the fog is free. */
+    scavengerLoot: 1.4,
     sickFrom: 50,
     severeFrom: 100,
     severeLostChance: 0.3,
@@ -257,6 +327,58 @@ export const BALANCE = {
     /** Every 25 lifetime dose costs 1 year of lifespan. */
     lifetimeDosePerYear: 25,
   },
+
+  /** Rush tapping (GDD Section 23): tap a staffed room for an instant burst of its output. */
+  rush: {
+    /** Charges each production room holds. */
+    maxCharges: 6,
+    /** Seconds to refill one charge. */
+    rechargeSeconds: 5,
+    /** Each tap yields this many minutes of the room's current output. */
+    yieldMinutes: 0.25,
+    /** Taps within this many seconds of each other build a combo. */
+    comboWindowSeconds: 1.6,
+    /** Extra multiplier per combo step, up to comboMax. */
+    comboStep: 0.1,
+    comboMax: 2,
+  },
+
+  /**
+   * Missions (GDD Section 23): a chain of short goals, two on screen at a time.
+   * kind + target are checked against the shelter; reward is paid on Claim.
+   */
+  missions: [
+    { id: "m01", kind: "rushes", target: 3, reward: { scrap: 15 } },
+    { id: "m02", kind: "sweeps", target: 1, reward: { scrap: 20 } },
+    { id: "m03", kind: "rooms:quarters", target: 2, reward: { food: 20, scrap: 15 } },
+    { id: "m04", kind: "rushes", target: 25, reward: { scrap: 25 } },
+    { id: "m05", kind: "tiles", target: 15, reward: { scrap: 30 } },
+    { id: "m06", kind: "rooms:storage", target: 1, reward: { scrap: 35 } },
+    { id: "m07", kind: "births", target: 1, reward: { food: 30, water: 30 } },
+    { id: "m08", kind: "level", target: 2, reward: { scrap: 45 } },
+    { id: "m09", kind: "rooms:commons", target: 1, reward: { scrap: 35 } },
+    { id: "m10", kind: "festivals", target: 1, reward: { scrap: 30, food: 20 } },
+    { id: "m11", kind: "sweeps", target: 6, reward: { scrap: 40 } },
+    { id: "m12", kind: "couples", target: 1, reward: { scrap: 40 } },
+    { id: "m13", kind: "zone:ring1", target: 1, reward: { scrap: 60 } },
+    { id: "m14", kind: "rooms:workshop", target: 1, reward: { scrap: 50 } },
+    { id: "m15", kind: "floors", target: 3, reward: { scrap: 60 } },
+    { id: "m16", kind: "haul", target: 60, reward: { scrap: 40, knowledge: 20 } },
+    { id: "m17", kind: "population", target: 9, reward: { scrap: 60 } },
+    { id: "m18", kind: "rooms:archive", target: 1, reward: { scrap: 50 } },
+    { id: "m19", kind: "level", target: 3, reward: { scrap: 90 } },
+    { id: "m20", kind: "births", target: 3, reward: { food: 60, water: 60 } },
+    { id: "m21", kind: "rushes", target: 300, reward: { scrap: 90 } },
+    { id: "m22", kind: "population", target: 12, reward: { scrap: 110 } },
+    { id: "m23", kind: "sweeps", target: 25, reward: { scrap: 110 } },
+    { id: "m24", kind: "floors", target: 4, reward: { scrap: 130 } },
+    { id: "m25", kind: "zone:ring2", target: 1, reward: { scrap: 180 } },
+    { id: "m26", kind: "population", target: 16, reward: { scrap: 180 } },
+    { id: "m27", kind: "haul", target: 250, reward: { scrap: 200, knowledge: 60 } },
+    { id: "m28", kind: "births", target: 10, reward: { food: 120, water: 120 } },
+  ] as readonly MissionDef[],
+  /** How many missions are on screen at once. */
+  activeMissions: 2,
 
   /** Research (GDD Section 12). The tree itself arrives in M4. */
   research: {

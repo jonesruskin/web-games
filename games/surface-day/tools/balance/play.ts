@@ -14,7 +14,22 @@ export interface PlayOptions {
 const year = (sim: Simulation) => yearAtTick(sim.tick);
 const dose = (sim: Simulation) => surfaceDose(year(sim));
 
+/** A "progress moment": something new was bought, claimed, born, found or unlocked. */
+function progressCount(sim: Simulation): number {
+  const s = sim.state;
+  return (
+    s.rooms.length +
+    s.rooms.reduce((a, r) => a + r.level, 0) +
+    s.floors +
+    s.missionsClaimed.length +
+    s.stats.births +
+    s.stats.expeditions +
+    s.stats.couples
+  );
+}
+
 export const PROBES: readonly Probe<Simulation>[] = [
+  { id: "firstPurchase", reached: (sim) => sim.state.rooms.length > 5 || sim.state.floors > 2 || sim.state.rooms.some((r) => r.level > 1) },
   { id: "firstHalving", reached: (sim) => year(sim) >= 1 },
   { id: "firstBirth", reached: (sim) => sim.state.stats.firstBirthTick !== null },
   { id: "ring1", reached: (sim) => dose(sim) <= 200 },
@@ -27,10 +42,11 @@ export const PROBES: readonly Probe<Simulation>[] = [
 
 /** GDD Section 4 targets, in minutes of active play. */
 export const MILESTONES: readonly MilestoneSpec[] = [
+  { id: "firstPurchase", label: "First purchase (build/upgrade/dig)", target: 0.5, targetText: "< 30 s" },
   { id: "firstHalving", label: "First halving", target: 40 / 60, targetText: "40 s" },
   { id: "firstBirth", label: "First birth reveal", target: 1.5, targetText: "1.5 min*" },
   { id: "ring1", label: "Ring 1 opens", target: 5, targetText: "~5 min" },
-  { id: "firstExpedition", label: "First expedition sets out", target: 5, targetText: "~5 min" },
+  { id: "firstExpedition", label: "First Geiger Sweep", target: 0.5, targetText: "< 1 min" },
   { id: "firstComingOfAge", label: "First child of the shelter comes of age", target: 26, targetText: "~26 min" },
   { id: "population10", label: "Shelter reaches 10 people", targetText: "(no target)" },
   { id: "ring2", label: "Ring 2 opens", target: 37, targetText: "~37 min" },
@@ -47,17 +63,42 @@ export const METRICS = [
   { id: "averageMorale", label: "Average morale at the end" },
   { id: "rooms", label: "Rooms at the end" },
   { id: "floors", label: "Floors at the end" },
-  { id: "expeditions", label: "Expeditions" },
-  { id: "scrapFromExpeditions", label: "Scrap from expeditions" },
+  { id: "expeditions", label: "Geiger Sweeps" },
+  { id: "scrapFromExpeditions", label: "Scrap from sweeps" },
+  { id: "hotspotsHit", label: "Hotspots stepped on" },
+  { id: "rushes", label: "Rush taps" },
   { id: "knowledge", label: "Knowledge banked" },
+  { id: "missions", label: "Missions claimed" },
+  { id: "moments10", label: "Progress moments, first 10 min" },
+  { id: "maxGap10", label: "Longest gap between moments, first 10 min (s)" },
 ] as const;
 
 export function playOne(seed: number, style: Style, o: PlayOptions): PlayerResult {
   const sim = Simulation.create(seed);
-  return playPlayer(
+  // Track progress moments in the first 10 minutes (the window CrazyGames players decide in).
+  const firstWindow = 10 * TICKS_PER_MINUTE;
+  let lastCount = progressCount(sim);
+  let lastMoment = 0;
+  let maxGap = 0;
+  let moments = 0;
+  const baseBot = makeBot(style, seed);
+  const bot = {
+    decide: (sm: Simulation) => {
+      baseBot.decide(sm);
+      if (sm.tick > firstWindow) return;
+      const c = progressCount(sm);
+      if (c > lastCount) {
+        moments += c - lastCount;
+        maxGap = Math.max(maxGap, sm.tick - lastMoment);
+        lastMoment = sm.tick;
+        lastCount = c;
+      }
+    },
+  };
+  const result = playPlayer(
     {
       sim,
-      bot: makeBot(style, seed),
+      bot,
       decideEvery: 5 * TICKS_PER_SECOND,
       probeEvery: TICKS_PER_SECOND,
       maxTicks: Math.round(o.minutes * TICKS_PER_MINUTE),
@@ -89,6 +130,9 @@ export function playOne(seed: number, style: Style, o: PlayOptions): PlayerResul
           floors: s.floors,
           expeditions: s.stats.expeditions,
           scrapFromExpeditions: s.stats.scrapFromExpeditions,
+          hotspotsHit: s.stats.hotspotsHit,
+          rushes: s.stats.rushes,
+          missions: s.missionsClaimed.length,
           knowledge: s.resources.knowledge,
         };
       },
@@ -96,4 +140,6 @@ export function playOne(seed: number, style: Style, o: PlayOptions): PlayerResul
     seed,
     style,
   );
+  maxGap = Math.max(maxGap, Math.min(sim.tick, firstWindow) - lastMoment);
+  return { ...result, metrics: { ...result.metrics, moments10: moments, maxGap10: maxGap / TICKS_PER_SECOND } };
 }

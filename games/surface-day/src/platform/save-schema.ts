@@ -1,5 +1,6 @@
 import { createMigrator, hashSeed, Rng } from "@studio/core";
 import { EYES, HAIR_COLORS, HAIRSTYLES, HEADS, SKIN_TONES, type FaceLook } from "../content/faces";
+import { BALANCE } from "../content/balance";
 import { FOUNDERS } from "../content/founders";
 import { createInitialState, type SimSaveState } from "../sim/simulation";
 
@@ -9,6 +10,7 @@ import { createInitialState, type SimSaveState } from "../sim/simulation";
  *   v1 (M0): the simulation's seed, tick and RNG state.
  *   v2 (M1): the full simulation state (resources, rooms, dwellers, couples, …).
  *   v3 (M2): every dweller has a face (inherited face parts).
+ *   v4 (fun pass): rush charges, combo, missions, Geiger Sweeps (replacing timed expeditions).
  */
 export type SurfaceDaySave = SimSaveState;
 
@@ -46,7 +48,10 @@ export function isSurfaceDaySave(data: unknown): data is SurfaceDaySave {
     Array.isArray(d.events) &&
     typeof d.stats === "object" &&
     d.stats !== null &&
-    (d.dwellers as { look?: unknown }[]).every((dw) => typeof dw.look === "object" && dw.look !== null)
+    (d.dwellers as { look?: unknown }[]).every((dw) => typeof dw.look === "object" && dw.look !== null) &&
+    Array.isArray(d.missionsClaimed) &&
+    typeof d.combo === "object" &&
+    (d.rooms as { charge?: unknown }[]).every((r) => typeof r.charge === "number")
   );
 }
 
@@ -66,7 +71,7 @@ function faceFor(seed: number, id: number, founderId: string | null): FaceLook {
 }
 
 export const saveMigrator = createMigrator<SurfaceDaySave>({
-  currentVersion: 3,
+  currentVersion: 4,
   migrations: {
     // v1 → v2: rebuild the starting shelter from the seed, keep time and the RNG position.
     2: (data) => {
@@ -80,6 +85,26 @@ export const saveMigrator = createMigrator<SurfaceDaySave>({
     3: (data) => {
       const d = data as { seed: number; dwellers: { id: number; founderId: string | null; look?: FaceLook }[] };
       return { ...d, dwellers: d.dwellers.map((dw) => ({ ...dw, look: dw.look ?? faceFor(d.seed, dw.id, dw.founderId) })) };
+    },
+    // v3 → v4: rush charges, combo, missions and sweeps. A timed expedition in progress
+    // simply comes home (its scout is freed); suits are now the airlock's recharge.
+    4: (data) => {
+      const d = data as Record<string, unknown> & {
+        rooms: Record<string, unknown>[];
+        dwellers: Record<string, unknown>[];
+        stats: Record<string, unknown>;
+      };
+      const { expedition: _e, suits: _s, ...rest } = d;
+      return {
+        ...rest,
+        rooms: d.rooms.map((r) => ({ ...r, charge: BALANCE.rush.maxCharges })),
+        dwellers: d.dwellers.map((dw) => ({ ...dw, away: false })),
+        stats: { tilesRevealed: 0, hotspotsHit: 0, bestHaul: 0, zoneSweeps: {}, rushes: 0, ...d.stats },
+        combo: { count: 0, lastTick: -1_000_000 },
+        missionsClaimed: [],
+        sweep: null,
+        airlockReadyTick: 0,
+      };
     },
   },
   validate: isSurfaceDaySave,

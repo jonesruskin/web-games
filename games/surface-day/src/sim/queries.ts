@@ -28,13 +28,15 @@ export const isReady = (r: Room): boolean => r.buildTicks <= 0;
 export const levelMultiplier = (level: number): number =>
   Math.pow(BALANCE.building.levelOutputMultiplier, level - 1);
 
+/** Worker places grow with the first three levels; later levels only raise output. */
 export function workerSlots(r: Room): number {
-  return BALANCE.rooms[r.type].workers[r.level - 1] ?? 0;
+  const w = BALANCE.rooms[r.type].workers;
+  return w[Math.min(r.level, w.length) - 1] ?? 0;
 }
 
 export function bedsIn(r: Room): number {
-  const beds = BALANCE.rooms[r.type] as { beds?: readonly number[] };
-  return beds.beds?.[r.level - 1] ?? 0;
+  const beds = (BALANCE.rooms[r.type] as { beds?: readonly number[] }).beds;
+  return beds ? (beds[Math.min(r.level, beds.length) - 1] ?? 0) : 0;
 }
 
 export function workersIn(s: SimState, roomId: number): Dweller[] {
@@ -100,7 +102,16 @@ export function upgradeCost(r: Room): number {
 }
 
 export function digCost(s: SimState): number {
-  return BALANCE.building.digCostPerFloor * (s.floors + 1);
+  const B = BALANCE.building;
+  const next = s.floors + 1;
+  const FIRST_SCALED_FLOOR = 3;
+  return Math.round(B.digCostPerFloor * next * Math.pow(B.digCostGrowth, Math.max(0, next - FIRST_SCALED_FLOOR)));
+}
+
+/** What the next room of this type costs: base × growth per room of that type already owned. */
+export function buildCost(s: Readonly<SimState>, type: RoomType): number {
+  const owned = s.rooms.filter((r) => r.type === type).length;
+  return Math.round(BALANCE.rooms[type].cost * Math.pow(BALANCE.building.buildCostGrowth, owned));
 }
 
 export function roomAt(s: SimState, floor: number, col: number): Room | undefined {

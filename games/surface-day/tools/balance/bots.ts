@@ -8,10 +8,14 @@ import type { Bot } from "@studio/balance-kit";
 import { BALANCE } from "../../src/content/balance";
 import { ROOM_TYPES, type RoomType } from "../../src/content/rooms";
 import type { Command } from "../../src/sim/commands";
-import { isRingOpen, partySize, tripDose } from "../../src/sim/expeditions";
+import { canReveal, isZoneOpen, neighbours, tileDose } from "../../src/sim/expeditions";
+import { rushResource } from "../../src/sim/rush";
+import { activeMissions, isMissionDone } from "../../src/sim/missions";
+import { ZONES } from "../../src/content/zones";
 import { compatibility } from "../../src/sim/life";
 import {
   bedsIn,
+  buildCost,
   totalBeds,
   digCost,
   isChild,
@@ -25,7 +29,7 @@ import {
 } from "../../src/sim/queries";
 import { surfaceDose } from "../../src/sim/radiation";
 import type { Simulation } from "../../src/sim/simulation";
-import type { Dweller, RingId, Room, SimState } from "../../src/sim/state";
+import type { Dweller, Room, SimState, SweepRun } from "../../src/sim/state";
 import { yearAtTick } from "../../src/sim/time";
 
 export const STYLES = ["greedy", "cautious", "random"] as const;
@@ -38,16 +42,63 @@ interface Knobs {
   readonly maxTripDose: number;
   /** Host a festival when average morale is below this. */
   readonly festivalBelow: number;
+  /** Share of available rush charges tapped each decision. */
+  readonly rushShare: number;
+  /** Highest estimated hotspot risk accepted for the next sweep step. */
+  readonly maxRisk: number;
   /** Introduce couples only when food and water stores are at least this full (0 = always). */
   readonly pairWhenStoresAbove: number;
 }
 
 const KNOBS: Record<Exclude<Style, "random">, Knobs> = {
-  greedy: { scrapReserve: 0, maxTripDose: 49, festivalBelow: 60, pairWhenStoresAbove: 0 },
-  cautious: { scrapReserve: 20, maxTripDose: 30, festivalBelow: 70, pairWhenStoresAbove: 0.4 },
+  greedy: { scrapReserve: 0, maxTripDose: 49, festivalBelow: 60, pairWhenStoresAbove: 0, rushShare: 1, maxRisk: 0.34 },
+  cautious: { scrapReserve: 20, maxTripDose: 35, festivalBelow: 70, pairWhenStoresAbove: 0.4, rushShare: 0.5, maxRisk: 0.2 },
 };
 
-const RINGS_BY_REWARD: readonly RingId[] = ["ring3", "ring2", "ring1"];
+const ZONES_BY_REWARD = [...ZONES].reverse().map((z) => z.id);
+
+/** Tap every charged production room up to `share` of its charges (an engaged player). */
+function rushRooms(sim: Simulation, share: number): void {
+  for (const r of sim.state.rooms) {
+    if (!rushResource(r)) continue;
+    const taps = Math.floor(r.charge * share);
+    for (let i = 0; i < taps; i++) if (!sim.command({ type: "rush", room: r.id }).ok) break;
+  }
+}
+
+/** Risk that a hidden tile is a hotspot, from the Geiger counts of explored neighbours. */
+function hotspotRisk(run: SweepRun, i: number): number {
+  let worst = 0;
+  for (const n of neighbours(i, true)) {
+    const t = run.tiles[n];
+    if (!t?.revealed || t.kind === "hotspot") continue;
+    const hidden = neighbours(n, true).filter((m) => !run.tiles[m]?.revealed).length;
+    if (t.near === 0) return 0;
+    worst = Math.max(worst, hidden > 0 ? t.near / hidden : 0);
+  }
+  return worst;
+}
+
+/** Steps a human makes per bot decision (5 s): about one tile every 1.7 s. */
+const STEPS_PER_DECISION = 3;
+
+/** Play part of a sweep: step onto the least risky reachable tile while the dose budget allows. */
+function playSweep(sim: Simulation, budget: number, maxRisk: number): void {
+  const s = sim.state as SimState;
+  for (let step = 0; step <= STEPS_PER_DECISION && s.sweep; step++) {
+    if (step === STEPS_PER_DECISION) return; // keep going next decision
+    const run = s.sweep;
+    const scout = s.dwellers.find((d) => d.id === run.scout);
+    if (!scout) break;
+    const stepDose = tileDose(surfaceDose(yearAtTick(s.tick)), run.zone, scout);
+    const options = run.tiles.map((_, i) => i).filter((i) => canReveal(run, i));
+    if (options.length === 0 || run.dose + stepDose > budget) break;
+    const best = options.map((i) => [i, hotspotRisk(run, i)] as const).sort((a, b) => a[1] - b[1])[0];
+    if (!best || best[1] > maxRisk) break;
+    sim.command({ type: "reveal", tile: best[0] });
+  }
+  if (s.sweep) sim.command({ type: "returnHome" });
+}
 
 function freeCell(s: SimState): { floor: number; col: number } | null {
   for (let floor = 0; floor < s.floors; floor++) {
@@ -71,10 +122,10 @@ function tryBuild(sim: Simulation, type: RoomType, reserve: number): boolean {
   // Don't add a room the generators can't power (unless it is a generator).
   const d = sim.derived;
   if (type !== "generator" && d.powerSupply - d.powerDemand < BALANCE.rooms[type].powerDemand) return false;
-  if (s.resources.scrap - reserve < BALANCE.rooms[type].cost) return false;
+  if (s.resources.scrap - reserve < buildCost(s, type)) return false;
   let cell = freeCell(s);
   if (!cell) {
-    if (s.resources.scrap - reserve < digCost(s) + BALANCE.rooms[type].cost) return false;
+    if (s.resources.scrap - reserve < digCost(s) + buildCost(s, type)) return false;
     if (!sim.command({ type: "dig" }).ok) return false;
     cell = freeCell(s);
     if (!cell) return false;
@@ -89,6 +140,11 @@ function tryUpgrade(sim: Simulation, type: RoomType, reserve: number): boolean {
     .sort((a, b) => upgradeCost(a) - upgradeCost(b))[0];
   if (!r || s.resources.scrap - reserve < upgradeCost(r)) return false;
   return sim.command({ type: "upgrade", room: r.id }).ok;
+}
+
+/** Claim every finished mission on screen. */
+function claimMissions(sim: Simulation): void {
+  for (const m of activeMissions(sim.state)) if (isMissionDone(sim.state, m)) sim.command({ type: "claim", mission: m.id });
 }
 
 /** Shared sensible play; the knobs make it greedy or cautious. */
@@ -150,14 +206,39 @@ class PlannerBot implements Bot<Simulation> {
       }
     }
 
-    // 2. Scouts: send the best candidate to the richest ring that is safe enough.
-    if (!s.expedition && s.suits > 0) {
+    claimMissions(sim);
+    // 2. Rush rooms, then send a scout on a Geiger Sweep when the airlock is ready.
+    rushRooms(sim, this.k.rushShare);
+    if (s.sweep) playSweep(sim, this.k.maxTripDose, this.k.maxRisk);
+    else if (s.tick >= s.airlockReadyTick) {
       const dose = surfaceDose(yearAtTick(s.tick));
       const crew = availableAdults(s).sort((a, b) => a.lifetimeDose - b.lifetimeDose);
-      for (const ring of RINGS_BY_REWARD) {
-        if (!isRingOpen(s, ring)) continue;
-        const party = crew.filter((m) => tripDose(dose, ring, m) <= this.k.maxTripDose).slice(0, Math.min(partySize(s), s.suits));
-        if (party.length > 0 && sim.command({ type: "expedition", ring, members: party.map((m) => m.id) }).ok) break;
+      const scout = crew[0];
+      if (scout) {
+        // The richest open zone where a step costs at most a tenth of the dose budget.
+        const zone = ZONES_BY_REWARD.find((z) => isZoneOpen(s, z) && tileDose(dose, z, scout) * 10 <= this.k.maxTripDose);
+        if (zone && sim.command({ type: "sweep", zone, scout: scout.id }).ok) playSweep(sim, this.k.maxTripDose, this.k.maxRisk);
+      }
+    }
+
+    // 3a. Follow the missions on screen, like a real player would.
+    for (const m of activeMissions(s)) {
+      if (isMissionDone(s, m)) continue;
+      const [kind, arg] = m.kind.split(":");
+      if (kind === "rooms" && arg && !s.rooms.some((r) => !isReady(r))) tryBuild(sim, arg as RoomType, 0);
+      if (kind === "level" && !tryUpgrade(sim, "hydroponics", 0)) tryUpgrade(sim, "water", 0);
+      if (kind === "floors" && s.resources.scrap >= digCost(s)) sim.command({ type: "dig" });
+      if (kind === "festivals") {
+        // Staff the Commons first if nobody hosts there.
+        const commons = s.rooms.find((r) => r.type === "commons" && isReady(r));
+        if (commons && workersIn(s, commons.id).length === 0) {
+          const helper = availableAdults(s).find((x) => {
+            const r = s.rooms.find((rm) => rm.id === x.job);
+            return !r || r.type === "hydroponics" || r.type === "water";
+          });
+          if (helper) sim.command({ type: "assign", dweller: helper.id, room: commons.id });
+        }
+        sim.command({ type: "festival" });
       }
     }
 
@@ -182,6 +263,14 @@ class PlannerBot implements Bot<Simulation> {
         () => nearCap && tryBuild(sim, "storage", reserve),
         () => !has("archive") && tryBuild(sim, "archive", reserve),
         () => tryUpgrade(sim, "workshop", reserve),
+        // Nothing urgent: buy the cheapest production upgrade (what idle players do).
+        () => {
+          const types: RoomType[] = ["hydroponics", "water", "generator", "workshop", "archive"];
+          const cheapest = s.rooms
+            .filter((r) => types.includes(r.type) && isReady(r) && r.level < BALANCE.building.maxLevel)
+            .sort((a, b) => upgradeCost(a) - upgradeCost(b))[0];
+          return !!cheapest && s.resources.scrap - reserve >= upgradeCost(cheapest) && sim.command({ type: "upgrade", room: cheapest.id }).ok;
+        },
       ];
       for (const w of wants) if (w()) break;
     }
@@ -236,6 +325,7 @@ class RandomBot implements Bot<Simulation> {
   decide(sim: Simulation): void {
     const s = sim.state as SimState;
     const rng = this.rng;
+    if (rng.chance(0.5)) claimMissions(sim);
     for (const dw of availableAdults(s)) {
       if (dw.job !== null) continue;
       const open = s.rooms.filter((r) => isReady(r) && workerSlots(r) > workersIn(s, r.id).length);
@@ -256,11 +346,20 @@ class RandomBot implements Bot<Simulation> {
       () => ({ type: "festival" }),
       () => {
         const a = availableAdults(s);
-        return a.length ? { type: "expedition", ring: rng.pick(RINGS_BY_REWARD), members: [rng.pick(a).id] } : null;
+        return a.length ? { type: "sweep", zone: rng.pick(ZONES_BY_REWARD), scout: rng.pick(a).id } : null;
       },
     ];
     const cmd = rng.pick(moves)();
     if (cmd) sim.command(cmd);
+    // A random player taps a little and wanders a sweep for a few random steps.
+    if (rng.chance(0.5)) rushRooms(sim, 0.3);
+    for (let k = 0; k < 6 && s.sweep; k++) {
+      const run = s.sweep;
+      const options = run.tiles.map((_, i) => i).filter((i) => canReveal(run, i));
+      if (!options.length) break;
+      sim.command({ type: "reveal", tile: rng.pick(options) });
+    }
+    if (s.sweep) sim.command({ type: "returnHome" });
   }
 }
 

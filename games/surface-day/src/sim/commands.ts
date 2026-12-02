@@ -8,6 +8,7 @@ import type { Derived } from "./economy";
 import { bondTicks, logEvent } from "./life";
 import {
   bedsIn,
+  buildCost,
   digCost,
   dwellerById,
   isChild,
@@ -20,8 +21,12 @@ import {
   workerSlots,
   workersIn,
 } from "./queries";
-import type { RingId, SimState } from "./state";
-import { type ExpeditionError, startExpedition } from "./expeditions";
+import type { Rng } from "@studio/core";
+import type { ZoneId } from "../content/zones";
+import type { SimState, Tile } from "./state";
+import { endSweep, type ExpeditionError, revealTile, startSweep } from "./expeditions";
+import { rush, type RushError, type RushGain } from "./rush";
+import { claimMission, type MissionError } from "./missions";
 import { minutesToTicks, TICKS_PER_SECOND } from "./units";
 
 export type Command =
@@ -33,7 +38,14 @@ export type Command =
   | { readonly type: "introduce"; readonly a: number; readonly b: number }
   /** Move a dweller's bed to a Quarters room with space (couples bond in the same quarters). */
   | { readonly type: "moveHome"; readonly dweller: number; readonly room: number }
-  | { readonly type: "expedition"; readonly ring: RingId; readonly members: readonly number[] };
+  /** Geiger Sweep (GDD Section 23): send a scout, uncover tiles, come home. */
+  | { readonly type: "sweep"; readonly zone: ZoneId; readonly scout: number }
+  | { readonly type: "reveal"; readonly tile: number }
+  | { readonly type: "returnHome" }
+  /** Claim a finished mission's reward (GDD Section 23). */
+  | { readonly type: "claim"; readonly mission: string }
+  /** Tap a production room for an instant burst (GDD Section 23). */
+  | { readonly type: "rush"; readonly room: number };
 
 export type CommandError =
   | "noSuchDweller"
@@ -57,14 +69,18 @@ export type CommandError =
   | "notQuarters"
   | "noBeds"
   | ExpeditionError
+  | RushError
+  | MissionError
   | "unknownCommand";
 
-export type CommandResult = { readonly ok: true; readonly id?: number } | { readonly ok: false; readonly reason: CommandError };
+export type CommandResult =
+  | { readonly ok: true; readonly id?: number; readonly gain?: RushGain; readonly tile?: Tile; readonly dose?: number; readonly forced?: boolean }
+  | { readonly ok: false; readonly reason: CommandError };
 
 const fail = (reason: CommandError): CommandResult => ({ ok: false, reason });
 const OK: CommandResult = { ok: true };
 
-export function applyCommand(s: SimState, cmd: Command, _derived: Derived): CommandResult {
+export function applyCommand(s: SimState, cmd: Command, derived: Derived, rng: Rng): CommandResult {
   switch (cmd.type) {
     case "assign": {
       const d = dwellerById(s, cmd.dweller);
@@ -93,7 +109,7 @@ export function applyCommand(s: SimState, cmd: Command, _derived: Derived): Comm
         return fail("cellOutOfBounds");
       }
       if (roomAt(s, cmd.floor, cmd.col)) return fail("cellTaken");
-      const cost = BALANCE.rooms[cmd.room].cost;
+      const cost = buildCost(s, cmd.room);
       if (s.resources.scrap < cost) return fail("notEnoughScrap");
       s.resources.scrap -= cost;
       const id = s.nextId++;
@@ -104,6 +120,7 @@ export function applyCommand(s: SimState, cmd: Command, _derived: Derived): Comm
         col: cmd.col,
         level: 1,
         buildTicks: BALANCE.building.buildSeconds * TICKS_PER_SECOND,
+        charge: BALANCE.rush.maxCharges,
       });
       return { ok: true, id };
     }
@@ -168,9 +185,27 @@ export function applyCommand(s: SimState, cmd: Command, _derived: Derived): Comm
       d.home = r.id;
       return OK;
     }
-    case "expedition": {
-      const err = startExpedition(s, cmd.ring, cmd.members);
+    case "sweep": {
+      const err = startSweep(s, rng, cmd.zone, cmd.scout);
       return err ? fail(err) : OK;
+    }
+    case "reveal": {
+      const res = revealTile(s, rng, cmd.tile);
+      return typeof res === "string" ? fail(res) : { ok: true, tile: res.tile, dose: res.dose, forced: res.forced };
+    }
+    case "returnHome": {
+      const res = endSweep(s, rng);
+      return res === "noRun" ? fail(res) : OK;
+    }
+    case "claim": {
+      const res = claimMission(s, cmd.mission);
+      return typeof res === "string" ? fail(res) : OK;
+    }
+    case "rush": {
+      const r = roomById(s, cmd.room);
+      if (!r) return fail("noSuchRoom");
+      const res = rush(s, r, derived);
+      return typeof res === "string" ? fail(res) : { ok: true, gain: res };
     }
     default:
       return fail("unknownCommand");
