@@ -1,4 +1,6 @@
-import { createMigrator } from "@studio/core";
+import { createMigrator, hashSeed, Rng } from "@studio/core";
+import { EYES, HAIR_COLORS, HAIRSTYLES, HEADS, SKIN_TONES, type FaceLook } from "../content/faces";
+import { FOUNDERS } from "../content/founders";
 import { createInitialState, type SimSaveState } from "../sim/simulation";
 
 /**
@@ -6,6 +8,7 @@ import { createInitialState, type SimSaveState } from "../sim/simulation";
  * Version history (add a migration in `migrations` for every bump):
  *   v1 (M0): the simulation's seed, tick and RNG state.
  *   v2 (M1): the full simulation state (resources, rooms, dwellers, couples, …).
+ *   v3 (M2): every dweller has a face (inherited face parts).
  */
 export type SurfaceDaySave = SimSaveState;
 
@@ -42,19 +45,41 @@ export function isSurfaceDaySave(data: unknown): data is SurfaceDaySave {
     Array.isArray(d.memorials) &&
     Array.isArray(d.events) &&
     typeof d.stats === "object" &&
-    d.stats !== null
+    d.stats !== null &&
+    (d.dwellers as { look?: unknown }[]).every((dw) => typeof dw.look === "object" && dw.look !== null)
   );
 }
 
+/** A stable made-up face for dwellers saved before faces existed. */
+function faceFor(seed: number, id: number, founderId: string | null): FaceLook {
+  const founder = FOUNDERS.find((f) => f.id === founderId);
+  if (founder) return { ...founder.look };
+  const rng = new Rng(hashSeed(`face:${seed}:${id}`));
+  return {
+    head: rng.pick(HEADS),
+    hair: rng.pick(HAIRSTYLES),
+    hairColor: rng.int(0, HAIR_COLORS.length - 1),
+    skin: rng.int(0, SKIN_TONES.length - 1),
+    eyes: rng.pick(EYES),
+    accessory: null,
+  };
+}
+
 export const saveMigrator = createMigrator<SurfaceDaySave>({
-  currentVersion: 2,
+  currentVersion: 3,
   migrations: {
     // v1 → v2: rebuild the starting shelter from the seed, keep time and the RNG position.
     2: (data) => {
       if (!isSaveV1(data)) throw new Error("Not a v1 save");
       const state = createInitialState(data.seed, data.tick);
       state.rng = [...data.rng];
-      return state;
+      // The v1 save had no dwellers of its own, so drop the faces v3 adds and let step 3 restore them.
+      return { ...state, dwellers: state.dwellers.map(({ look: _look, ...rest }) => rest) };
+    },
+    // v2 → v3: give every dweller a face.
+    3: (data) => {
+      const d = data as { seed: number; dwellers: { id: number; founderId: string | null; look?: FaceLook }[] };
+      return { ...d, dwellers: d.dwellers.map((dw) => ({ ...dw, look: dw.look ?? faceFor(d.seed, dw.id, dw.founderId) })) };
     },
   },
   validate: isSurfaceDaySave,

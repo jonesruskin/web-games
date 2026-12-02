@@ -4,6 +4,7 @@
  */
 import type { Rng } from "@studio/core";
 import { BALANCE } from "../content/balance";
+import { ACCESSORIES, type FaceLook } from "../content/faces";
 import { FIRST_NAMES } from "../content/names";
 import { OPENING_CHILD, OPENING_COUPLE } from "../content/opening";
 
@@ -210,6 +211,19 @@ export function updatePregnancies(s: SimState, rng: Rng): void {
   }
 }
 
+/** Each face part from either guardian; accessories are their own (GDD Section 6, rule 6). */
+export function inheritLook(rng: Rng, a: FaceLook, b: FaceLook): FaceLook {
+  const from = () => rng.pick([a, b]);
+  return {
+    head: from().head,
+    hair: from().hair,
+    hairColor: from().hairColor,
+    skin: from().skin,
+    eyes: from().eyes,
+    accessory: rng.chance(BALANCE.faces.accessoryChance) ? rng.pick(ACCESSORIES) : null,
+  };
+}
+
 /** Placeholder inheritance until M3: one trait from each guardian, plus one more parental trait. */
 export function placeholderTraits(rng: Rng, a: Dweller, b: Dweller): TraitId[] {
   const out: TraitId[] = [rng.pick(a.traits)];
@@ -242,6 +256,7 @@ function birth(
     generation: Math.max(a.generation, b.generation) + 1,
     guardians: [a.id, b.id],
     founderId: null,
+    look: inheritLook(rng, a.look, b.look),
     passingAge: rollPassingAge(rng, traits),
     partner: null,
     job: null,

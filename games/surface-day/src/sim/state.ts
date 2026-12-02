@@ -3,6 +3,7 @@
  * Everything here is owned by src/sim; the UI only reads it.
  */
 import type { RngState } from "@studio/core";
+import type { FaceLook } from "../content/faces";
 import type { RoomType } from "../content/rooms";
 import type { TraitId } from "../content/traits";
 
@@ -33,6 +34,8 @@ export interface Dweller {
   readonly generation: number;
   readonly guardians: readonly [number, number] | null;
   readonly founderId: string | null;
+  /** Face parts, inherited from the guardians (GDD Section 6, rule 6). */
+  readonly look: FaceLook;
   /** Age at which they pass peacefully (GDD Section 6). */
   readonly passingAge: number;
   partner: number | null;

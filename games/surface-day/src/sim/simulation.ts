@@ -69,6 +69,7 @@ export function createInitialState(seed: number, startTick = 0): SimState {
     generation: 1,
     guardians: null,
     founderId: f.id,
+    look: { ...f.look },
     passingAge: rollPassingAge(rng, f.traits),
     partner: null,
     job: rooms.find((r) => r.type === f.startJob)?.id ?? null,

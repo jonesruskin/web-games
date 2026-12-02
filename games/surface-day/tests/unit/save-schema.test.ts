@@ -5,8 +5,23 @@ import { Simulation } from "../../src/sim/simulation";
 import { runMinutes } from "./helpers";
 
 describe("Surface Day save schema", () => {
-  it("is at version 2 (M1: full simulation state)", () => {
-    expect(saveMigrator.currentVersion).toBe(2);
+  it("is at version 3 (M2: faces)", () => {
+    expect(saveMigrator.currentVersion).toBe(3);
+  });
+
+  it("migrates an M1 (v2) save by giving every dweller a face, founders their own", () => {
+    const v2state = Simulation.create(5).save() as unknown as { dwellers: Record<string, unknown>[] };
+    v2state.dwellers = v2state.dwellers.map(({ look: _l, ...rest }) => rest);
+    v2state.dwellers.push({ ...v2state.dwellers[0], id: 999, founderId: null, firstName: "Ada" });
+    const out = saveMigrator.migrate({ version: 2, savedAt: 1, data: v2state });
+    expect(out.version).toBe(3);
+    const mira = out.data.dwellers.find((d) => d.founderId === "mira")!;
+    expect(mira.look.hair).toBe("coily");
+    const ada = out.data.dwellers.find((d) => d.id === 999)!;
+    expect(ada.look).toBeDefined();
+    // Stable: migrating again gives the same face.
+    const again = saveMigrator.migrate({ version: 2, savedAt: 1, data: v2state });
+    expect(again.data.dwellers.find((d) => d.id === 999)!.look).toEqual(ada.look);
   });
 
   it("round-trips a busy simulation through storage exactly", () => {
@@ -31,7 +46,7 @@ describe("Surface Day save schema", () => {
   it("migrates an M0 (v1) save: same seed, same time, same RNG position", () => {
     const v1 = { version: 1, savedAt: 5, data: { seed: 77, tick: 1234, rng: [1, 2, 3, 4] } };
     const out = saveMigrator.migrate(v1);
-    expect(out.version).toBe(2);
+    expect(out.version).toBe(3);
     expect(out.data.seed).toBe(77);
     expect(out.data.tick).toBe(1234);
     expect(out.data.rng).toEqual([1, 2, 3, 4]);

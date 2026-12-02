@@ -258,6 +258,11 @@ export const BALANCE = {
     lifetimeDosePerYear: 25,
   },
 
+  /** Faces (GDD Sections 6 and 18): parts come from either guardian; accessories are personal. */
+  faces: {
+    accessoryChance: 0.25,
+  },
+
   /** Saves (games/surface-day/CLAUDE.md, hard rule 6). */
   saves: {
     autosaveIntervalSeconds: 30,

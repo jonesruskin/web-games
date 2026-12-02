@@ -152,3 +152,23 @@ describe("balance sanity", () => {
     expect(l.elderAge).toBeLessThan(l.passingAgeMin);
   });
 });
+
+describe("inherited faces (GDD Section 6, rule 6)", () => {
+  it("takes every face part from one of the two guardians", async () => {
+    const { inheritLook } = await import("../../src/sim/life");
+    const rng = new Rng(3);
+    const a = { head: "round", hair: "coily", hairColor: 0, skin: 6, eyes: "smile", accessory: null } as const;
+    const b = { head: "long", hair: "sidePart", hairColor: 3, skin: 1, eyes: "round", accessory: "glasses" } as const;
+    const seen = new Set<string>();
+    for (let i = 0; i < 300; i++) {
+      const c = inheritLook(rng, a, b);
+      expect([a.head, b.head]).toContain(c.head);
+      expect([a.hair, b.hair]).toContain(c.hair);
+      expect([a.hairColor, b.hairColor]).toContain(c.hairColor);
+      expect([a.skin, b.skin]).toContain(c.skin);
+      expect([a.eyes, b.eyes]).toContain(c.eyes);
+      seen.add(c.head + c.skin);
+    }
+    expect(seen.size).toBe(4); // all combinations happen
+  });
+});
