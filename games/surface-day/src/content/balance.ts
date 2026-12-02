@@ -258,6 +258,11 @@ export const BALANCE = {
     lifetimeDosePerYear: 25,
   },
 
+  /** Research (GDD Section 12). The tree itself arrives in M4. */
+  research: {
+    tierCosts: [20, 40, 80, 160, 320],
+  },
+
   /** Faces (GDD Sections 6 and 18): parts come from either guardian; accessories are personal. */
   faces: {
     accessoryChance: 0.25,
