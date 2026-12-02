@@ -1,0 +1,78 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Typecheck, lint, test, build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      - name: Typecheck (every package and game)
+        run: pnpm typecheck
+
+      - name: Lint (every package and game)
+        run: pnpm lint
+
+      - name: Unit tests (every package and game)
+        run: pnpm test
+
+      - name: Build Surface Day
+        run: pnpm --filter surface-day build
+
+      - name: Check Surface Day bundle size (budget 5 MB initial download)
+        run: |
+          size=$(du -sb games/surface-day/dist | cut -f1)
+          files=$(find games/surface-day/dist -type f | wc -l)
+          echo "Surface Day build: $size bytes in $files files"
+          test "$size" -lt 5000000
+          test "$files" -lt 1500
+
+      - name: Install Playwright browser
+        run: pnpm --filter surface-day exec playwright install --with-deps chromium
+
+      - name: Screenshot tests (800x450, 1080x607, 1920x1080)
+        run: pnpm test:e2e
+
+      # GitHub always delivers artifacts as a .zip. This one contains index.html at its
+      # root, which is the layout CrazyGames expects for an HTML5 upload.
+      - name: Upload Surface Day build (CrazyGames upload zip)
+        uses: actions/upload-artifact@v4
+        with:
+          name: surface-day-build
+          path: games/surface-day/dist/
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: surface-day-screenshots
+          path: |
+            games/surface-day/tests/screenshots/output/
+            games/surface-day/playwright-report/
+            games/surface-day/test-results/
+          if-no-files-found: ignore
+          retention-days: 14

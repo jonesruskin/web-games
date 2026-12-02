@@ -1,0 +1,26 @@
+# Dependencies
+node_modules/
+
+# Build output
+dist/
+*.zip
+*.tsbuildinfo
+
+# Test output
+coverage/
+test-results/
+playwright-report/
+games/*/tests/screenshots/output/
+
+# Editors and OS
+.DS_Store
+.idea/
+.vscode/*
+!.vscode/extensions.json
+*.log
+
+# Secrets: never commit these
+.env
+.env.*
+!.env.example
+dist-preview/
