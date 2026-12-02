@@ -286,7 +286,7 @@ async function main(): Promise<void> {
         break;
       case "passing": {
         const m = s.memorials.find((x) => x.id === e.dweller);
-        if (m) moment({ kind: "passing", text: t("moment.passing", { name: m.name }), sub: t("moment.passingYears", { from: Math.max(0, Math.round(m.birthYear)), to: Math.round(m.deathYear) }) });
+        if (m) moment({ kind: "passing", text: t("moment.passing", { name: m.name }), sub: t("moment.passingYears", { age: Math.floor(m.deathYear - m.birthYear) }) });
         break;
       }
       case "lostToStorm": {

@@ -177,7 +177,7 @@
   "moment.illness": "{name} has fallen ill",
   "moment.recovered": "{name} is well again",
   "moment.passing": "In memory of {name}",
-  "moment.passingYears": "{from}–{to} · passed peacefully",
+  "moment.passingYears": "Lived to {age} · passed peacefully",
   "moment.lost": "{name} was lost to the storm",
   "moment.expedition": "Scouts are back: +{scrap} scrap",
   "moment.built": "{room} is ready",

@@ -2,6 +2,14 @@
 
 Newest entry first.
 
+## 0.4.0 — M2 Shelter view and art: first playable build (2026-12-02)
+
+- The shelter is drawn live from the game: 11 furnished room types, staffed rooms glow and empty ones go grey, builds show progress, and the shelter grows downward and scrolls as you dig.
+- Dwellers have inherited faces (6 heads, 12 hairstyles, 8 skin tones, 6 eye styles, 4 accessories) and family crests. Families look alike.
+- New top bar (food, water, power, morale, scrap, dose dial, Gen · Year, with animated numbers) and bottom bar (Build, Family, Surface, Archive, next goal).
+- Play it: drag people to work, build and dig, upgrade, host festivals, introduce couples, send scouts with honest dose readings, and see births and memorials as moment cards.
+- Save format v3; older saves upgrade automatically.
+
 ## 0.3.0 — M1 Simulation and harness (2026-12-02)
 
 - The game's engine: resources, power, morale, shortages and illness, ageing and passing, pairing and births, building, digging, upgrades, festivals and a core expedition loop. All of it is pure, deterministic code with every number in `balance.ts`.
