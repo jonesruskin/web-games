@@ -60,6 +60,11 @@ describe("building (GDD Section 8)", () => {
     expect(sim.command({ type: "upgrade", room: hydro.id })).toEqual({ ok: false, reason: "maxLevel" });
   });
 
+  it("doesn't take jobs in the Airlock (its places are for expeditions)", () => {
+    const { sim, s } = fresh();
+    expect(sim.command({ type: "assign", dweller: founder(s, "kit").id, room: roomOf(s, "airlock").id })).toEqual({ ok: false, reason: "noWorkersHere" });
+  });
+
   it("keeps rooms to their worker slots", () => {
     const { sim, s } = fresh();
     expect(sim.command({ type: "assign", dweller: founder(s, "kit").id, room: roomOf(s, "hydroponics").id })).toEqual({

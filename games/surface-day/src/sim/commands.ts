@@ -78,7 +78,8 @@ export function applyCommand(s: SimState, cmd: Command, _derived: Derived): Comm
       if (isChild(s, d)) return fail("tooYoung");
       if (!isReady(r)) return fail("roomNotReady");
       const slots = workerSlots(r);
-      if (slots === 0) return fail("noWorkersHere");
+      // The Airlock's "slots" are expedition party places, not jobs.
+      if (slots === 0 || r.type === "airlock") return fail("noWorkersHere");
       if (d.job === r.id) return OK;
       if (workersIn(s, r.id).length >= slots) return fail("roomFull");
       d.job = r.id;
