@@ -1,13 +1,13 @@
 import { activeMissions, isMissionDone, missionProgress } from "../sim/missions";
 import type { Simulation } from "../sim/simulation";
 import type { Actions } from "./model";
+import { GiftCard } from "./Welcome";
 
 /** Goals (GDD Section 23): two short missions with progress and a Claim button. */
-export function Missions({ sim, a }: { sim: Simulation; a: Actions }) {
+export function Missions({ sim, a, today }: { sim: Simulation; a: Actions; today: string }) {
   const s = sim.state;
   const t = a.t;
   const list = activeMissions(s);
-  if (list.length === 0) return null;
   const describe = (kind: string, n: number) => {
     const [k, arg] = kind.split(":");
     if (k === "rooms") return t(n === 1 ? "mission.rooms.one" : "mission.rooms", { room: t(`room.${arg}`), n });
@@ -17,6 +17,7 @@ export function Missions({ sim, a }: { sim: Simulation; a: Actions }) {
   };
   return (
     <section class="missions" data-testid="missions" aria-label={t("mission.title")}>
+      <GiftCard sim={sim} day={today} a={a} />
       {list.map((m) => {
         const p = Math.min(m.target, missionProgress(s, m));
         const done = isMissionDone(s, m);

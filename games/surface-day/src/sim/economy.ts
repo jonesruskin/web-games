@@ -4,7 +4,7 @@
  */
 import { BALANCE } from "../content/balance";
 import { TRAITS } from "../content/traits";
-import { bedsIn, caps, hasTrait, isChild, isElder, isReady, levelMultiplier, totalBeds } from "./queries";
+import { addWithinCap, bedsIn, caps, hasTrait, isChild, isElder, isReady, levelMultiplier, totalBeds } from "./queries";
 import type { Dweller, Resources, Room, SimState } from "./state";
 import { minutesToTicks, perTick } from "./units";
 
@@ -92,7 +92,13 @@ function workerMultiplier(s: SimState, d: Dweller, room: Room, morale: number): 
   return m;
 }
 
-export function recalc(s: SimState): Derived {
+/**
+ * Rates for the current state. `quiet` = the Quiet Years (offline): rooms run at
+ * half rate (Night Owl rooms at full rate), people consume at half rate, and
+ * shortages don't slow work (GDD Section 7).
+ */
+export function recalc(s: SimState, quiet = false): Derived {
+  const Q = BALANCE.quietYears;
   assignHomes(s);
   const { morale, crowding } = effectiveMorale(s);
   for (const d of s.dwellers) {
@@ -118,7 +124,9 @@ export function recalc(s: SimState): Derived {
     let sum = 0;
     let roomWide = 1;
     let leader = false;
+    let nightOwl = false;
     for (const d of crew) {
+      if (hasTrait(d, "nightOwl")) nightOwl = true;
       sum += workerMultiplier(s, d, r, morale.get(d.id) ?? 0);
       if (hasTrait(d, "leader")) leader = true;
       if (hasTrait(d, "spark")) roomWide *= T.sparkRoom;
@@ -126,7 +134,9 @@ export function recalc(s: SimState): Derived {
     }
     if (leader) roomWide *= T.leaderRoom;
     let value = sum * out.perWorker * levelMultiplier(r.level) * roomWide;
-    if (shortage) value *= BALANCE.shortage.workMultiplier;
+    if (shortage && !quiet) value *= BALANCE.shortage.workMultiplier;
+    // Power isn't halved: a half-powered shelter would slow every room twice over.
+    if (quiet && !nightOwl && r.type !== "generator") value *= Q.productionMultiplier;
     raw.set(r.id, value);
   }
 
@@ -159,6 +169,10 @@ export function recalc(s: SimState): Derived {
     if (isElder(s, d)) produced.knowledge += E.elderKnowledgePerMinute;
   }
 
+  if (quiet) {
+    consumed.food *= Q.consumptionMultiplier;
+    consumed.water *= Q.consumptionMultiplier;
+  }
   const perTickRes: Resources = {
     food: perTick(produced.food - consumed.food),
     water: perTick(produced.water - consumed.water),
@@ -182,16 +196,17 @@ export function recalc(s: SimState): Derived {
 /** Add one tick of production and consumption, within caps. */
 export function applyRates(s: SimState, d: Derived): void {
   const r = s.resources;
-  r.food = clamp(r.food + d.perTick.food, 0, d.caps.food);
-  r.water = clamp(r.water + d.perTick.water, 0, d.caps.water);
-  r.scrap = clamp(r.scrap + d.perTick.scrap, 0, d.caps.scrap);
+  r.food = addWithinCap(r.food, d.perTick.food, d.caps.food);
+  r.water = addWithinCap(r.water, d.perTick.water, d.caps.water);
+  r.scrap = addWithinCap(r.scrap, d.perTick.scrap, d.caps.scrap);
   r.knowledge = Math.max(0, r.knowledge + d.perTick.knowledge);
 }
 
 /** Morale drifts every tick (GDD Sections 7 and 9). */
-export function driftMorale(s: SimState, d: Derived): void {
+export function driftMorale(s: SimState, d: Derived, quiet = false): void {
   const r = s.resources;
-  const zero = r.food <= 0 || r.water <= 0;
+  // Shortage penalties pause during the Quiet Years (GDD Section 7).
+  const zero = !quiet && (r.food <= 0 || r.water <= 0);
   const full = r.food > d.caps.food * M.storesFullShare && r.water > d.caps.water * M.storesFullShare;
   const loss = perTick(M.shortageLossPerMinute);
   const gain = perTick(M.storesFullGainPerMinute);

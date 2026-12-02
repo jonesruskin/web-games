@@ -3,6 +3,7 @@
  * applied or refused with a reason the UI can show.
  */
 import { BALANCE } from "../content/balance";
+import { claimGift, doubleQuietBonus, type Gift, type GiftError } from "./quiet";
 import { ROOM_TYPES, type RoomType, UNIQUE_ROOMS } from "../content/rooms";
 import type { Derived } from "./economy";
 import { bondTicks, logEvent } from "./life";
@@ -23,7 +24,7 @@ import {
 } from "./queries";
 import type { Rng } from "@studio/core";
 import type { ZoneId } from "../content/zones";
-import type { SimState, Tile } from "./state";
+import type { Resources, SimState, Tile } from "./state";
 import { endSweep, type ExpeditionError, revealTile, startSweep } from "./expeditions";
 import { rush, type RushError, type RushGain } from "./rush";
 import { claimMission, type MissionError } from "./missions";
@@ -45,7 +46,12 @@ export type Command =
   /** Claim a finished mission's reward (GDD Section 23). */
   | { readonly type: "claim"; readonly mission: string }
   /** Tap a production room for an instant burst (GDD Section 23). */
-  | { readonly type: "rush"; readonly room: number };
+  | { readonly type: "rush"; readonly room: number }
+  /** The daily broadcast gift; `day` is the device's local date, "YYYY-MM-DD". */
+  | { readonly type: "gift"; readonly day: string }
+  /** "Double it" after a rewarded ad on the welcome-back screen; "closeQuiet" drops the offer. */
+  | { readonly type: "doubleQuiet" }
+  | { readonly type: "closeQuiet" };
 
 export type CommandError =
   | "noSuchDweller"
@@ -71,10 +77,21 @@ export type CommandError =
   | ExpeditionError
   | RushError
   | MissionError
+  | GiftError
+  | "noBonus"
   | "unknownCommand";
 
 export type CommandResult =
-  | { readonly ok: true; readonly id?: number; readonly gain?: RushGain; readonly tile?: Tile; readonly dose?: number; readonly forced?: boolean }
+  | {
+      readonly ok: true;
+      readonly id?: number;
+      readonly gain?: RushGain;
+      readonly tile?: Tile;
+      readonly dose?: number;
+      readonly forced?: boolean;
+      readonly gift?: Gift;
+      readonly bonus?: Resources;
+    }
   | { readonly ok: false; readonly reason: CommandError };
 
 const fail = (reason: CommandError): CommandResult => ({ ok: false, reason });
@@ -207,6 +224,17 @@ export function applyCommand(s: SimState, cmd: Command, derived: Derived, rng: R
       const res = rush(s, r, derived);
       return typeof res === "string" ? fail(res) : { ok: true, gain: res };
     }
+    case "gift": {
+      const res = claimGift(s, cmd.day, derived.produced.scrap);
+      return typeof res === "string" ? fail(res) : { ok: true, gift: res };
+    }
+    case "doubleQuiet": {
+      const res = doubleQuietBonus(s);
+      return typeof res === "string" ? fail(res) : { ok: true, bonus: res };
+    }
+    case "closeQuiet":
+      s.quietBonus = null;
+      return OK;
     default:
       return fail("unknownCommand");
   }

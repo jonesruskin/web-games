@@ -22,6 +22,7 @@ class Sfx {
   private master: GainNode | null = null;
   private muted = false;
   private portalMuted = false;
+  private adMuted = false;
   private geigerRate = 0;
   private geigerTimer = 0;
 
@@ -49,7 +50,7 @@ class Sfx {
   }
 
   private get effectiveMuted(): boolean {
-    return this.muted || this.portalMuted;
+    return this.muted || this.portalMuted || this.adMuted;
   }
 
   setMuted(m: boolean): void {
@@ -59,6 +60,12 @@ class Sfx {
 
   setPortalMuted(m: boolean): void {
     this.portalMuted = m;
+    this.applyVolume();
+  }
+
+  /** Silence while an ad plays (CrazyGames requirement). */
+  setAdMuted(m: boolean): void {
+    this.adMuted = m;
     this.applyVolume();
   }
 

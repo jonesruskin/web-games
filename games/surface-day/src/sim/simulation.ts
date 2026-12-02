@@ -5,6 +5,8 @@ import { OPENING_COUPLE } from "../content/opening";
 import { START_LAYOUT } from "../content/shelter";
 import { applyCommand, type Command, type CommandResult } from "./commands";
 import { applyRates, type Derived, driftMorale, recalc } from "./economy";
+import { endSweep } from "./expeditions";
+import { isCapped, quietTicks, type QuietSummary, scavengeHaul, worthShowing } from "./quiet";
 import { rechargeRooms } from "./rush";
 import {
   startOpeningPregnancy,
@@ -110,6 +112,9 @@ export function createInitialState(seed: number, startTick = 0): SimState {
     combo: { count: 0, lastTick: -1_000_000 },
     openingPregnancyTick: startTick === 0 ? BALANCE.opening.firstPregnancyAtSeconds * BALANCE.time.simStepsPerSecond : null,
     firstExpedition: false,
+    lastGiftDay: null,
+    giftStreak: 0,
+    quietBonus: null,
     stats: {
       births: 0,
       passings: 0,
@@ -144,6 +149,8 @@ export class Simulation {
   readonly rng: Rng;
   private cache: Derived;
   private dirty = true;
+  /** True only while catching up on the Quiet Years. */
+  private quiet = false;
 
   private constructor(state: SimState) {
     this.s = state;
@@ -180,7 +187,7 @@ export class Simulation {
 
   private refresh(): void {
     validateJobs(this.s);
-    this.cache = recalc(this.s);
+    this.cache = recalc(this.s, this.quiet);
     this.dirty = false;
   }
 
@@ -196,14 +203,76 @@ export class Simulation {
     const sick = s.stats.illnesses;
     if (s.openingPregnancyTick !== null && s.tick >= s.openingPregnancyTick) startOpeningPregnancy(s);
     applyRates(s, d);
-    updateIllness(s, d);
-    driftMorale(s, d);
+    updateIllness(s, d, this.quiet);
+    driftMorale(s, d, this.quiet);
     updateBonds(s, d);
     updatePregnancies(s, this.rng);
     rechargeRooms(s);
     // Births, deaths, illness and finished rooms change the rates straight away.
     if (updateBuilds(s) || s.dwellers.length !== people || s.stats.illnesses !== sick) this.dirty = true;
     s.tick++;
+  }
+
+  /**
+   * Catch up on the Quiet Years (GDD Section 7): real time away becomes game time
+   * at 1 year per 30 minutes, capped at 8 hours, with rooms at half rate. Births,
+   * ageing and building carry on; shortage penalties pause. A sweep left open ends
+   * with the scout heading home.
+   */
+  runQuietYears(awayMs: number): QuietSummary {
+    const s = this.s;
+    if (s.sweep) endSweep(s, this.rng);
+    const before = { year: yearAtTick(s.tick), res: { ...s.resources }, stats: { ...s.stats } };
+    const ticks = quietTicks(awayMs);
+    const babies: string[] = [];
+    this.quiet = true;
+    this.dirty = true;
+    for (let i = 0; i < ticks; i++) {
+      const born = s.stats.births;
+      this.step();
+      if (s.stats.births > born) {
+        for (const e of s.events) {
+          if (e.tick !== s.tick - 1 || e.type !== "birth") continue;
+          const baby = s.dwellers.find((d) => d.id === e.dweller);
+          if (baby) babies.push(baby.firstName);
+        }
+      }
+    }
+    this.quiet = false;
+    this.dirty = true;
+    const r = s.resources;
+    // The scouts' haul arrives as one bundle and may go over the caps (spent down as normal).
+    const haul = worthShowing(awayMs) ? scavengeHaul(s, awayMs) : null;
+    if (haul) {
+      r.food += haul.loot.food;
+      r.water += haul.loot.water;
+      r.scrap += haul.loot.scrap;
+      r.knowledge += haul.loot.knowledge;
+    }
+    const gained = {
+      food: r.food - before.res.food,
+      water: r.water - before.res.water,
+      scrap: r.scrap - before.res.scrap,
+      knowledge: r.knowledge - before.res.knowledge,
+    };
+    const show = worthShowing(awayMs) && ticks > 0;
+    s.quietBonus = show ? gained : null;
+    return {
+      awayMs,
+      capped: isCapped(awayMs),
+      years: yearAtTick(s.tick) - before.year,
+      births: s.stats.births - before.stats.births,
+      comingsOfAge: s.stats.comingsOfAge - before.stats.comingsOfAge,
+      passings: s.stats.passings - before.stats.passings,
+      couples: s.stats.couples - before.stats.couples,
+      doseBefore: surfaceDose(before.year),
+      doseAfter: surfaceDose(yearAtTick(s.tick)),
+      gained,
+      babies,
+      trips: haul?.trips ?? 0,
+      tripZone: haul?.zone ?? null,
+      worthShowing: show,
+    };
   }
 
   command(cmd: Command): CommandResult {

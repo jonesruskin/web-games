@@ -3,7 +3,8 @@ import type { RoomType } from "../content/rooms";
 import type { SceneLayout } from "../render/layout";
 import type { SceneMode } from "../render/scene";
 import type { ZoneId } from "../content/zones";
-import type { ExpeditionResult } from "../sim/state";
+import type { QuietSummary } from "../sim/quiet";
+import type { ExpeditionResult, Resources } from "../sim/state";
 
 export type PanelId = "build" | "family" | "surface" | "archive";
 
@@ -41,6 +42,11 @@ export interface UiState {
   /** Rush combo shown on screen (count and when it fades). */
   readonly combo: { readonly n: number; readonly until: number };
   readonly muted: boolean;
+  /** The welcome-back screen after the Quiet Years, and what "Double it" added. */
+  readonly quiet: QuietSummary | null;
+  readonly quietDoubled: Resources | null;
+  /** The device's local date ("YYYY-MM-DD"), for the daily gift. */
+  readonly today: string;
 }
 
 /** Everything the UI can ask for. main.tsx turns these into simulation commands. */
@@ -69,6 +75,9 @@ export interface Actions {
   readonly claim: (mission: string, x: number, y: number) => void;
   readonly closeReveal: () => void;
   readonly toggleMute: () => void;
+  readonly doubleQuiet: () => void;
+  readonly closeQuiet: () => void;
+  readonly claimGift: (x: number, y: number) => void;
   readonly openRoom: (id: number) => void;
   readonly dismissMoment: (id: number) => void;
   readonly introTap: () => void;

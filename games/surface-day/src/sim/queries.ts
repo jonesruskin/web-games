@@ -63,6 +63,15 @@ export function isUnlocked(s: SimState, type: RoomType): boolean {
   }
 }
 
+/**
+ * Add to a capped store. Income stops at the cap, but a store already over it
+ * (a Quiet Years haul) is never cut back down; spending still works as normal.
+ */
+export function addWithinCap(current: number, add: number, cap: number): number {
+  if (add <= 0) return Math.max(0, current + add);
+  return Math.max(current, Math.min(cap, current + add));
+}
+
 export function caps(s: SimState): { food: number; water: number; scrap: number } {
   const c = { ...BALANCE.economy.baseCaps };
   for (const r of s.rooms) {

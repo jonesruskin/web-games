@@ -49,9 +49,9 @@ export const BALANCE = {
     simStepsPerSecond: 10,
     /** Active play: 1 game year = 90 real seconds. */
     activeSecondsPerYear: 90,
-    /** Offline (Quiet Years): 1 game year = 30 real minutes. Used from M5. */
+    /** Offline (Quiet Years): 1 game year = 30 real minutes. */
     offlineMinutesPerYear: 30,
-    /** Offline progress is capped at 8 real hours (= 16 game years). Used from M5. */
+    /** Offline progress is capped at 8 real hours (= 16 game years). */
     offlineCapHours: 8,
     /** The run starts at year 0.55 so the first halving lands 40 s in. */
     runStartYear: 0.55,
@@ -347,6 +347,39 @@ export const BALANCE = {
    * Missions (GDD Section 23): a chain of short goals, two on screen at a time.
    * kind + target are checked against the shelter; reward is paid on Claim.
    */
+  /** GDD Section 7, "Offline progress (Quiet Years)". */
+  quietYears: {
+    /** Rooms run at 50% while the player is away (Night Owl rooms at 100%). */
+    productionMultiplier: 0.5,
+    /** People eat and drink at the same reduced pace, so nobody comes back to empty stores. */
+    consumptionMultiplier: 0.5,
+    /** Shorter absences catch up silently, without the welcome-back screen. */
+    minAwayMinutesForSummary: 3,
+    /** The "Double it" rewarded ad doubles the resources (never the time). */
+    adMultiplier: 2,
+    /**
+     * "Expeditions continue" while away: one safe scavenging trip per this many real
+     * minutes, in the furthest open zone, paying that zone's average loot for this many
+     * tiles (no hotspots, no dose). The haul may go over the storage caps until it's spent.
+     */
+    scoutTripMinutes: 10,
+    tilesPerTrip: 8,
+  },
+
+  /** GDD Section 13, "The daily broadcast": a free gift on the first open of each day. */
+  daily: {
+    giftScrap: 20,
+    /** The gift also pays this many minutes of the shelter's scrap income, so it stays worth opening. */
+    giftIncomeMinutes: 3,
+    /** Each day in a row adds 25% to the gift, up to day 7. */
+    streakStep: 0.25,
+    streakMaxDays: 7,
+    /** A brand-new player sees the Radio card only after this much play, so the opening stays clear. */
+    notBeforeSeconds: 240,
+    /** Number of radio lines in the locale file (broadcast.0 … broadcast.N-1). */
+    broadcastLines: 12,
+  },
+
   missions: [
     { id: "m01", kind: "rushes", target: 3, reward: { scrap: 15 } },
     { id: "m02", kind: "sweeps", target: 1, reward: { scrap: 20 } },

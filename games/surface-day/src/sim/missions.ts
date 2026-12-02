@@ -1,6 +1,6 @@
 /** Missions (GDD Section 23): short goals with a reward, two on screen at a time. */
 import { BALANCE, type MissionDef } from "../content/balance";
-import { caps, isReady } from "./queries";
+import { addWithinCap, caps, isReady } from "./queries";
 import type { SimState } from "./state";
 
 export function missionProgress(s: Readonly<SimState>, m: MissionDef): number {
@@ -53,9 +53,9 @@ export function claimMission(s: SimState, id: string): MissionDef | MissionError
   s.missionsClaimed.push(m.id);
   const c = caps(s);
   const r = m.reward;
-  s.resources.food = Math.min(c.food, s.resources.food + (r.food ?? 0));
-  s.resources.water = Math.min(c.water, s.resources.water + (r.water ?? 0));
-  s.resources.scrap = Math.min(c.scrap, s.resources.scrap + (r.scrap ?? 0));
+  s.resources.food = addWithinCap(s.resources.food, r.food ?? 0, c.food);
+  s.resources.water = addWithinCap(s.resources.water, r.water ?? 0, c.water);
+  s.resources.scrap = addWithinCap(s.resources.scrap, r.scrap ?? 0, c.scrap);
   s.resources.knowledge += r.knowledge ?? 0;
   return m;
 }

@@ -248,6 +248,45 @@ test.describe("playing (800×450)", () => {
     await expect(page.getByTestId("birth-reveal")).toHaveCount(0);
   });
 
+  test("coming back after a night: the Quiet Years screen, then Double it", async ({ page }) => {
+    const errors = trackErrors(page);
+    await openGame(page, "&intro=0&away=480");
+    const card = page.getByTestId("quiet-years");
+    await expect(card).toBeVisible();
+    await expect(card).toContainText(/16\.0 years passed/);
+    await expect(card).toContainText(/Surface dose \d+ → \d+/);
+    await page.waitForTimeout(600);
+    await checkLayout(page, 800, 450, 6);
+    await page.screenshot({ path: join(OUTPUT, "phone-800x450-quiet-years.png") });
+    // Spend the stores so doubling has room, then watch the (mock) ad.
+    await page.evaluate(() => {
+      const s = (window.__surfaceDay as SD).state() as { resources: { food: number; water: number } };
+      s.resources.food = 1;
+      s.resources.water = 1;
+    });
+    await page.getByTestId("quiet-double").click();
+    await expect(card).toContainText("Doubled!", { timeout: 10_000 });
+    await page.getByTestId("quiet-ok").click();
+    await expect(card).toHaveCount(0);
+    expect(errors).toEqual([]);
+  });
+
+  test("the daily Radio card pays once a day", async ({ page }) => {
+    const errors = trackErrors(page);
+    await openGame(page, "&intro=0&year=5&today=2026-12-02");
+    const gift = page.getByTestId("gift");
+    await expect(gift).toBeVisible();
+    await checkLayout(page, 800, 450, 6);
+    await page.screenshot({ path: join(OUTPUT, "phone-800x450-gift.png") });
+    const before = await page.evaluate(() => ((window.__surfaceDay as SD).state() as { resources: { scrap: number } }).resources.scrap);
+    await page.getByTestId("gift-claim").click({ force: true });
+    await expect(gift).toHaveCount(0);
+    const after = await page.evaluate(() => ((window.__surfaceDay as SD).state() as { resources: { scrap: number } }).resources.scrap);
+    expect(after).toBeGreaterThan(before);
+    await expect(page.getByText(/Wren|frequency|Static|song|little ones/).first()).toBeVisible();
+    expect(errors).toEqual([]);
+  });
+
   test("the first halving countdown matches the GDD opening (0:40, dose 738, then 0:37 / 726)", async ({ page }) => {
     const t0 = new Date("2026-12-07T09:00:00Z");
     await page.clock.install({ time: t0 });

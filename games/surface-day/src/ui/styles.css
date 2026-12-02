@@ -1538,3 +1538,61 @@ button {
     animation: none;
   }
 }
+
+/* ── Fun pass B: Quiet Years welcome-back, daily Radio card ── */
+.quiet h2 {
+  font-size: 1.15rem;
+  line-height: 1.25;
+}
+
+.quiet-list {
+  margin: 0.2rem 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+}
+
+.quiet-list li::before {
+  content: "· ";
+  color: var(--riso-red);
+  font-weight: 800;
+}
+
+.quiet-dose {
+  color: var(--healing);
+  font-weight: 700;
+}
+
+.quiet-loot {
+  font-size: 1.2rem;
+}
+
+.quiet-actions {
+  display: flex;
+  gap: 0.6rem;
+  align-items: center;
+  margin-top: 0.3rem;
+}
+
+.btn--gold {
+  background: var(--warning);
+  border-color: var(--warning);
+  color: var(--paper);
+}
+
+.quiet-doubled {
+  font-weight: 800;
+  color: var(--healing);
+}
+
+.gift {
+  border-color: var(--healing);
+}
+
+.gift .mission-text {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+}

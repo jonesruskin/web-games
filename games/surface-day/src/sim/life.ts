@@ -45,8 +45,8 @@ export function rollPassingAge(rng: Rng, traits: readonly TraitId[]): number {
 
 // ───────────── illness (GDD Section 7: "after 3 minutes at zero, the weakest falls ill") ─────────────
 
-export function updateIllness(s: SimState, d: Derived): void {
-  const zero = s.resources.food <= 0 || s.resources.water <= 0;
+export function updateIllness(s: SimState, d: Derived, quiet = false): void {
+  const zero = !quiet && (s.resources.food <= 0 || s.resources.water <= 0);
   if (zero) {
     s.zeroStoreTicks++;
     s.stats.shortageTicks++;

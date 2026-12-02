@@ -16,7 +16,9 @@ const P: Record<string, string> = {
   crate: "M3 7 L12 3 L21 7 V17 L12 21 L3 17 Z M3 7 L12 11 L21 7 M12 11 V21",
   sound: "M4 9 H8 L13 5 V19 L8 15 H4 Z M16 9 Q18 12 16 15 M18.5 7 Q22 12 18.5 17",
   muted: "M4 9 H8 L13 5 V19 L8 15 H4 Z M16 9 L22 15 M22 9 L16 15",
+  radio: "M3 9 H21 V20 H3 Z M6 9 L17 3 M8 14.5 A2 2 0 1 1 7.99 14.5 Z M13 13 H18 M13 16 H18",
 };
+P.knowledge ??= P.archive ?? "";
 
 export function Icon({ name, size = 18 }: { name: string; size?: number }) {
   return (

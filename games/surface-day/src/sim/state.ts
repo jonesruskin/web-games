@@ -184,6 +184,11 @@ export interface SimState {
   /** Rush combo: taps in quick succession. */
   combo: { count: number; lastTick: number };
   firstExpedition: boolean;
+  /** Device-local date ("YYYY-MM-DD") of the last daily gift, and the run of days in a row. */
+  lastGiftDay: string | null;
+  giftStreak: number;
+  /** Resources the last Quiet Years brought in, until the welcome-back screen is closed (for "Double it"). */
+  quietBonus: Resources | null;
   stats: SimStats;
   events: SimEvent[];
 }

@@ -1,5 +1,5 @@
 import { FixedStepClock } from "@studio/core";
-import { createTranslator } from "@studio/platform";
+import { AdsManager, createTranslator } from "@studio/platform";
 import { render } from "preact";
 import { BALANCE } from "./content/balance";
 import { AUTOSAVE_INTERVAL_MS, boot } from "./platform/boot";
@@ -11,6 +11,7 @@ import { rushResource } from "./sim/rush";
 import { sfx } from "./ui/sfx";
 import { PALETTE } from "./ui/palette";
 import { Simulation } from "./sim/simulation";
+import type { QuietSummary } from "./sim/quiet";
 import type { SimEvent } from "./sim/state";
 import { tickAtYear } from "./sim/time";
 import { App } from "./ui/App";
@@ -20,6 +21,17 @@ import { Store } from "./ui/store";
 import "./ui/styles.css";
 
 const MS_PER_SECOND = 1000;
+const MS_PER_MINUTE = 60_000;
+const DATE_PAD = 2;
+
+/** The device's local date as "YYYY-MM-DD" (debug: ?today= overrides it). */
+function localDay(): string {
+  const forced = new URLSearchParams(location.search).get("today");
+  if (forced) return forced;
+  const d = new Date();
+  const pad = (n: number) => String(n).padStart(DATE_PAD, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
 const MOMENT_SECONDS = 7;
 const TOAST_SECONDS = 2.6;
 const MAX_MOMENTS = 6;
@@ -60,12 +72,19 @@ async function main(): Promise<void> {
 
   let sim: Simulation;
   let newRun = false;
+  let quiet: QuietSummary | null = null;
+  // Debug: ?away=MINUTES pretends you were away that long (to playtest the Quiet Years).
+  const awayParam = Number(params.get("away"));
+  const debugAwayMs = Number.isFinite(awayParam) && awayParam > 0 ? awayParam * MS_PER_MINUTE : null;
   if (debugYear !== null) {
     sim = Simulation.create(randomSeed(), tickAtYear(debugYear));
   } else {
     const loaded = saves.load();
     newRun = loaded.status !== "loaded";
     sim = loaded.status === "loaded" ? Simulation.restore(loaded.data) : Simulation.create(randomSeed());
+    // The Quiet Years: time away carries on in the shelter (GDD Section 7).
+    const awayMs = debugAwayMs ?? (loaded.status === "loaded" ? Date.now() - loaded.savedAt : 0);
+    if (awayMs > 0) quiet = sim.runQuietYears(awayMs);
   }
 
   const playIntro = newRun && params.get("intro") !== "0";
@@ -91,6 +110,9 @@ async function main(): Promise<void> {
     sweepResult: null,
     combo: { n: 0, until: 0 },
     muted: false,
+    quiet: quiet?.worthShowing ? quiet : null,
+    quietDoubled: null,
+    today: localDay(),
   });
   const patch = (p: Partial<UiState>) => ui.set({ ...ui.value, ...p });
 
@@ -177,6 +199,18 @@ async function main(): Promise<void> {
     return d ? d.firstName : "";
   };
 
+  // Ads go through the studio's ads manager: pause the sim, mute on start, one at a time.
+  let paused = false;
+  const ads = new AdsManager({
+    platform,
+    minGapMs: BALANCE.ads.minGapSeconds * MS_PER_SECOND,
+    noUnaskedAdsBeforeMs: BALANCE.ads.noUnaskedAdsBeforeSeconds * MS_PER_SECOND,
+    pauseGame: () => (paused = true),
+    resumeGame: () => (paused = false),
+    muteAudio: () => sfx.setAdMuted(true),
+    unmuteAudio: () => sfx.setAdMuted(false),
+  });
+
   const actions: Actions = {
     t,
     locale: locale.code,
@@ -247,6 +281,32 @@ async function main(): Promise<void> {
       scene?.shake(0.25, 0.2);
     },
     closeReveal: () => patch({ reveal: null }),
+    doubleQuiet: () => {
+      void ads.showRewarded().then((earned) => {
+        if (!earned) {
+          toast(t("error.adUnavailable"));
+          return;
+        }
+        const res = run({ type: "doubleQuiet" });
+        if (res.ok && res.bonus) {
+          patch({ quietDoubled: res.bonus });
+          sfx.play("claim");
+        }
+      });
+    },
+    closeQuiet: () => {
+      sim.command({ type: "closeQuiet" });
+      patch({ quiet: null, quietDoubled: null });
+      sfx.play("click");
+    },
+    claimGift: (x, y) => {
+      const res = run({ type: "gift", day: ui.value.today });
+      if (!res.ok || !res.gift) return;
+      sfx.play("claim");
+      reward(x, y, { scrap: res.gift.scrap }, true);
+      scene?.shake(0.2, 0.2);
+      moment({ kind: "info", text: t("gift.moment"), sub: t(`broadcast.${res.gift.line}`) });
+    },
     toggleMute: () => {
       sfx.unlock();
       sfx.setMuted(!sfx.isMuted);
@@ -435,6 +495,22 @@ async function main(): Promise<void> {
   platform.onSettingsChange((st) => sfx.setPortalMuted(st.muteAudio));
   document.addEventListener("visibilitychange", () => sfx.setPortalMuted(document.visibilityState === "hidden" || platform.settings.muteAudio));
 
+  // Coming back to the tab: the time away becomes Quiet Years, like a fresh visit.
+  let hiddenAt: number | null = null;
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden") {
+      hiddenAt = Date.now();
+      return;
+    }
+    if (hiddenAt === null || debugYear !== null) return;
+    const away = Date.now() - hiddenAt;
+    hiddenAt = null;
+    const q = sim.runQuietYears(away);
+    for (const e of sim.state.events) seen.add(e);
+    snapshots.set(sim.snapshot());
+    patch({ today: localDay(), ...(q.worthShowing ? { quiet: q, quietDoubled: null } : {}) });
+  });
+
   const clock = new FixedStepClock({ stepsPerSecond: BALANCE.time.simStepsPerSecond, maxFrameSeconds: BALANCE.time.maxFrameSeconds * speed });
   platform.loadingStop();
   platform.gameplayStart();
@@ -442,7 +518,7 @@ async function main(): Promise<void> {
   let last = performance.now();
   const frame = (now: number) => {
     const dt = Math.min((now - last) / MS_PER_SECOND, BALANCE.time.maxFrameSeconds);
-    const steps = clock.advance(((now - last) / MS_PER_SECOND) * speed, () => sim.step());
+    const steps = paused ? 0 : clock.advance(((now - last) / MS_PER_SECOND) * speed, () => sim.step());
     last = now;
     if (steps > 0) {
       snapshots.set(sim.snapshot());

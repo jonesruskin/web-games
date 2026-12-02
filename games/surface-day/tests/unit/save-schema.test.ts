@@ -5,8 +5,17 @@ import { Simulation } from "../../src/sim/simulation";
 import { runMinutes } from "./helpers";
 
 describe("Surface Day save schema", () => {
-  it("is at version 4 (fun pass)", () => {
-    expect(saveMigrator.currentVersion).toBe(4);
+  it("is at version 5 (fun pass B)", () => {
+    expect(saveMigrator.currentVersion).toBe(5);
+  });
+
+  it("migrates a v4 save: no gift claimed yet, no Quiet Years offer", () => {
+    const { lastGiftDay: _l, giftStreak: _g, quietBonus: _q, ...v4 } = Simulation.create(5).save();
+    const out = saveMigrator.migrate({ version: 4, savedAt: 1, data: v4 });
+    expect(out.version).toBe(5);
+    expect(out.data.lastGiftDay).toBeNull();
+    expect(out.data.giftStreak).toBe(0);
+    expect(out.data.quietBonus).toBeNull();
   });
 
   it("migrates a v3 save: rooms get charges, missions start, a timed expedition comes home", () => {
@@ -15,7 +24,7 @@ describe("Surface Day save schema", () => {
     const v3state = { ...v3, rooms: v4.rooms.map(({ charge: _x, ...r }) => r), expedition: { ring: "ring1", members: [1], doseAtDeparture: 200, ticksLeft: 5 }, suits: 2 };
     (v3state.dwellers)[0]!.away = true;
     const out = saveMigrator.migrate({ version: 3, savedAt: 1, data: v3state });
-    expect(out.version).toBe(4);
+    expect(out.version).toBe(5);
     expect(out.data.rooms.every((r) => r.charge > 0)).toBe(true);
     expect(out.data.missionsClaimed).toEqual([]);
     expect(out.data.dwellers.every((d) => !d.away)).toBe(true);
@@ -27,7 +36,7 @@ describe("Surface Day save schema", () => {
     v2state.dwellers = v2state.dwellers.map(({ look: _l, ...rest }) => rest);
     v2state.dwellers.push({ ...v2state.dwellers[0], id: 999, founderId: null, firstName: "Ada" });
     const out = saveMigrator.migrate({ version: 2, savedAt: 1, data: v2state });
-    expect(out.version).toBe(4);
+    expect(out.version).toBe(5);
     const mira = out.data.dwellers.find((d) => d.founderId === "mira")!;
     expect(mira.look.hair).toBe("coily");
     const ada = out.data.dwellers.find((d) => d.id === 999)!;
@@ -59,7 +68,7 @@ describe("Surface Day save schema", () => {
   it("migrates an M0 (v1) save: same seed, same time, same RNG position", () => {
     const v1 = { version: 1, savedAt: 5, data: { seed: 77, tick: 1234, rng: [1, 2, 3, 4] } };
     const out = saveMigrator.migrate(v1);
-    expect(out.version).toBe(4);
+    expect(out.version).toBe(5);
     expect(out.data.seed).toBe(77);
     expect(out.data.tick).toBe(1234);
     expect(out.data.rng).toEqual([1, 2, 3, 4]);

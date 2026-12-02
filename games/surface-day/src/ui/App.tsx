@@ -15,6 +15,7 @@ import { SurfacePanel } from "./panels/SurfacePanel";
 import { RoomCard } from "./RoomCard";
 import type { Store } from "./store";
 import { TopBar } from "./TopBar";
+import { QuietYears } from "./Welcome";
 import { WorldLabels } from "./WorldLabels";
 
 export interface AppProps {
@@ -49,7 +50,7 @@ export function App({ sim, snapshots, ui: uiStore, actions: a }: AppProps) {
             {hintText}
           </p>
         )}
-        <Missions sim={sim} a={a} />
+        <Missions sim={sim} a={a} today={ui.today} />
         <Moments sim={sim} moments={ui.moments} a={a} />
         {ui.combo.n >= 2 && ui.combo.until > performance.now() && (
           <p class="combo" data-testid="combo" key={ui.combo.n}>
@@ -69,7 +70,8 @@ export function App({ sim, snapshots, ui: uiStore, actions: a }: AppProps) {
         <BottomBar a={a} open={ui.panel} snap={snap} population={s.dwellers.length} banner={banner} suitsReady={!s.sweep && s.tick >= s.airlockReadyTick} />
         {s.sweep && <SweepView sim={sim} a={a} />}
         {ui.sweepResult && !s.sweep && <SweepResult sim={sim} result={ui.sweepResult} a={a} />}
-        {ui.reveal !== null && !s.sweep && !ui.sweepResult && <BirthReveal sim={sim} id={ui.reveal} a={a} />}
+        {ui.reveal !== null && !s.sweep && !ui.sweepResult && !ui.quiet && <BirthReveal sim={sim} id={ui.reveal} a={a} />}
+        {ui.quiet && <QuietYears q={ui.quiet} doubled={ui.quietDoubled} a={a} />}
       </div>
       {!playing && <Intro step={ui.introStep} t={a.t} onTap={a.introTap} />}
     </div>

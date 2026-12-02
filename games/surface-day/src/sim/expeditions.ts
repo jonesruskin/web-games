@@ -9,7 +9,7 @@ import type { Rng } from "@studio/core";
 import { BALANCE } from "../content/balance";
 import { ZONES, type LootKind, type ZoneId } from "../content/zones";
 import { logEvent, pass } from "./life";
-import { caps, dwellerById, hasTrait, isChild, yearOf } from "./queries";
+import { addWithinCap, caps, dwellerById, hasTrait, isChild, yearOf } from "./queries";
 import { surfaceDose } from "./radiation";
 import type { Dweller, Resources, SimState, SweepOutcome, SweepRun, Tile } from "./state";
 import { minutesToTicks, TICKS_PER_SECOND } from "./units";
@@ -160,9 +160,9 @@ export function endSweep(s: SimState, rng: Rng): SweepOutcome | ExpeditionError 
   if (banked) {
     // Loot is stored within caps; anything over a cap is lost (build Storage!).
     const c = caps(s);
-    s.resources.food = Math.min(c.food, s.resources.food + run.loot.food);
-    s.resources.water = Math.min(c.water, s.resources.water + run.loot.water);
-    s.resources.scrap = Math.min(c.scrap, s.resources.scrap + run.loot.scrap);
+    s.resources.food = addWithinCap(s.resources.food, run.loot.food, c.food);
+    s.resources.water = addWithinCap(s.resources.water, run.loot.water, c.water);
+    s.resources.scrap = addWithinCap(s.resources.scrap, run.loot.scrap, c.scrap);
     s.resources.knowledge += run.loot.knowledge;
     s.stats.scrapFromExpeditions += run.loot.scrap;
     s.stats.bestHaul = Math.max(s.stats.bestHaul, run.loot.scrap);
