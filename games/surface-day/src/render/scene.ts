@@ -1,4 +1,6 @@
 import { Application, Container, Graphics } from "pixi.js";
+// Lets PixiJS run on pages whose security policy forbids eval (embedded or sandboxed portals).
+import "pixi.js/unsafe-eval";
 import { BALANCE } from "../content/balance";
 import type { SimSnapshot } from "../sim/simulation";
 import { gaugePosition } from "../ui/gauge";

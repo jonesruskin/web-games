@@ -1,6 +1,6 @@
 # Surface Day: Bunker Dynasty — Game Design Document
 
-Version: Dec 2, 2026
+Version: Dec 2, 2026 (rev. 1: radiation years and opening dose corrected to match the D(t) formula)
 
 ## 1. Vision
 
@@ -50,7 +50,7 @@ The first 10 minutes teach every core system through doing, with no text box lon
 | Time | On screen | Player does | Teaches |
 | --- | --- | --- | --- |
 | 0:00 | Cutaway of the shelter under Merriwell Library. The blast door slams shut. Text: *"6 people. 1 door. The surface will heal, in time."* | Nothing yet | Setting |
-| 0:03 | The Geiger counter ticks fast. A dial: **Surface dose 739 · next halving 0:37** | Looks | The clock |
+| 0:03 | The Geiger counter ticks fast. A dial: **Surface dose 726 · next halving 0:37** | Looks | The clock |
 | 0:06 | The water recycler pulses | Taps it; water flows; +5 water pops | Resources |
 | 0:15 | Mira glows, with a hint arrow to Hydroponics | Drags Mira in. Her card flips: **Green Thumb, food ×1.5** | Traits matter |
 | 0:28 | The lights flicker red | Taps the generator; Joss is auto-assigned | Power |
@@ -89,7 +89,7 @@ The faster loops keep a session busy; the slower ones are why players return. Su
 | First birth reveal | 1.6 | 1.5 min |
 | Ring 1 opens; first expedition | 4 | \~5 min |
 | First child of the shelter comes of age | \~18 | \~26 min |
-| Ring 2 opens; Wanderers can appear | 25 | \~37 min |
+| Ring 2 opens; Wanderers can appear | \~25.4 (just after Handover 1) | \~37 min |
 | Handover 1 | 25 | \~37 min |
 | Ring 3 opens | 50 | end of day 1 or early day 2 |
 | Surface Day checklist appears | 50 | same |
@@ -105,9 +105,9 @@ The surface dose is the sum of three isotope groups with half-lives of 1, 8 and 
 
 | Year | 0 | 1 | 2 | 3 | 4 | 6 | 8 | 10 | 15 | 20 | 25 | 30 | 40 | 50 | 60 | 75 | 90 | 105 | 120 | 130 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Dose | 1000 | 586 | 373 | 261 | 200 | 142 | 116 | 100 | 72 | 54 | 41 | 32 | 21 | 15 | 11 | 7.3 | 5.1 | 3.5 | 2.5 | 2.0 |
+| Dose | 1000 | 586 | 373 | 261 | 200 | 142 | 116 | 100 | 72 | 53 | 41 | 32 | 21 | 15 | 11 | 7.3 | 5.1 | 3.6 | 2.5 | 2.0 |
 
-Thresholds: Ring 1 opens at dose 200 (year 4); Ring 2 at 40 (year 25); Ring 3 at 15 (year 50); Surface Day fully researched at raw dose 10 (year 61); Surface Day with no research at raw dose 2 (year 130).
+Thresholds: Ring 1 opens at dose 200 (year 4); Ring 2 at 40 (year 25.4, about 34 seconds after Handover 1, so the new generation's first act is opening a new ring); Ring 3 at 15 (year 49.4); Surface Day fully researched at raw dose 10 (year 63); Surface Day with no research at raw dose 2 (year 130).
 
 ```latex
 D(t) = 800 \cdot 2^{-t/1} + 160 \cdot 2^{-t/8} + 40 \cdot 2^{-t/30}
@@ -128,8 +128,8 @@ D(t) = 800 \cdot 2^{-t/1} + 160 \cdot 2^{-t/8} + 40 \cdot 2^{-t/30}
 | Preparation | Raw dose needed | Surface Day year | Active play at that year\* |
 | --- | --- | --- | --- |
 | No research | ≤ 2 | \~130 | \~3.2 h |
-| Both Surface research nodes | ≤ 8 | \~70 | \~1.7 h |
-| Both nodes + Rad-Hardy majority | ≤ 10 | \~61 | \~1.5 h |
+| Both Surface research nodes | ≤ 8 | \~71.5 | \~1.8 h |
+| Both nodes + Rad-Hardy majority | ≤ 10 | \~63 | \~1.6 h |
 
 \*Offline Quiet Years cover some of these years, so real play time is lower; a typical player reaches Surface Day around year 85 on day 3.
 

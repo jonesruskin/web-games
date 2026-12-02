@@ -104,11 +104,12 @@ test.describe("behaviour", () => {
     await page.clock.pauseAt(new Date(t0.getTime() + 1000));
     await page.goto("/?platform=mock&reset");
     await expect(page.getByTestId("next-halving")).toHaveText("Next halving 0:40");
-    // D(0.55) = 738.47 by the GDD formula (the GDD's opening script rounds it to 739; see M0.md).
+    // D(0.55) = 738.47 by the GDD formula.
     await expect(page.getByTestId("dose-value")).toHaveText("738");
     await expect(page.getByTestId("year")).toHaveText("Year 0.55");
     await page.clock.runFor(3000);
     await expect(page.getByTestId("next-halving")).toHaveText("Next halving 0:37");
+    await expect(page.getByTestId("dose-value")).toHaveText("726"); // GDD Section 3, 0:03
   });
 
   test("progress is saved and restored on reload", async ({ page }) => {

@@ -2,6 +2,11 @@
 
 Newest entry first.
 
+## 0.1.1 — M0 follow-up (2026-12-02)
+
+- Private preview link for playtesting without GitHub (`pnpm --filter surface-day build:preview`).
+- GDD rev. 1: radiation years and opening dose corrected to match the D(t) formula. Ring 2 stays just after Handover 1 (year 25.4) as a reward straight after the pause.
+
 ## 0.1.0 — M0 Foundations (2026-12-01)
 
 - New studio workspace: pnpm monorepo, strict TypeScript, ESLint, CI on every push and pull request.

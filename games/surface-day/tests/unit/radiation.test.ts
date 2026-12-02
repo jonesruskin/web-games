@@ -13,19 +13,13 @@ describe("surfaceDose — GDD Section 5", () => {
     // [year, dose as printed in the GDD table]
     const table: [number, number][] = [
       [0, 1000], [1, 586], [2, 373], [3, 261], [4, 200], [6, 142], [8, 116], [10, 100],
-      [15, 72], [20, 54], [25, 41], [30, 32], [40, 21], [50, 15], [60, 11], [75, 7.3],
-      [90, 5.1], [105, 3.5], [120, 2.5], [130, 2.0],
+      [15, 72], [20, 53], [25, 41], [30, 32], [40, 21], [50, 15], [60, 11], [75, 7.3],
+      [90, 5.1], [105, 3.6], [120, 2.5], [130, 2.0],
     ];
-    // Two GDD entries are rounded inconsistently: year 20 (D = 53.48, printed 54) and
-    // year 105 (D = 3.553, printed 3.5). The formula is the source of truth (see M0.md).
-    const knownRoundingSlips = new Map([
-      [20, 1],
-      [105, 0.1],
-    ]);
     for (const [year, printed] of table) {
       const dose = surfaceDose(year);
       // The table rounds to whole numbers above 10 and to one decimal below.
-      const tolerance = knownRoundingSlips.get(year) ?? (printed >= 10 ? 0.5 : 0.05);
+      const tolerance = printed >= 10 ? 0.5 : 0.05;
       expect(Math.abs(dose - printed), `year ${year}: D=${dose.toFixed(3)}, GDD ${printed}`).toBeLessThanOrEqual(
         tolerance + 1e-9,
       );
@@ -39,8 +33,9 @@ describe("surfaceDose — GDD Section 5", () => {
     }
   });
 
-  it("starts the run at D(0.55) ≈ 738.5 (the GDD's opening shows 739)", () => {
+  it("starts the run at D(0.55) ≈ 738.5 and reads ≈ 726 three seconds in (GDD Section 3)", () => {
     expect(surfaceDose(BALANCE.time.runStartYear)).toBeCloseTo(738.47, 2);
+    expect(Math.round(surfaceDose(BALANCE.time.runStartYear + 3 / 90))).toBe(726);
   });
 
   it("only ever falls", () => {

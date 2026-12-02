@@ -16,7 +16,8 @@ export interface BootResult {
 /** Connect to the platform (CrazyGames SDK or local mock), load the language and the save slot. */
 export async function boot(params: URLSearchParams): Promise<BootResult> {
   const platform = await createPlatform({
-    force: params.get("platform"),
+    // ?platform= wins; a build can also pin one (VITE_PLATFORM=mock for preview links).
+    force: params.get("platform") ?? (import.meta.env.VITE_PLATFORM as string | undefined) ?? null,
     scriptTimeoutMs: BALANCE.platform.sdkTimeoutSeconds * MS_PER_SECOND,
   });
   platform.loadingStart();

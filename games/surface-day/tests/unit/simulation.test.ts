@@ -13,6 +13,16 @@ describe("time model — GDD Section 5", () => {
     expect(tickAtYear(-5)).toBe(0);
   });
 
+  it("opens Ring 2 just after Handover 1 (year 25.4, GDD Section 5)", () => {
+    const atHandover = Simulation.create(1, tickAtYear(25)).snapshot();
+    expect(atHandover.nextThreshold?.id).toBe("ring2");
+    const sim = Simulation.create(1, tickAtYear(25));
+    while (sim.snapshot().nextThreshold?.id === "ring2") sim.step();
+    const opened = sim.snapshot().year;
+    expect(opened).toBeGreaterThan(25.3);
+    expect(opened).toBeLessThan(25.5);
+  });
+
   it("puts the first halving 40 s into the session (GDD Section 3)", () => {
     const sim = Simulation.create(1);
     expect(Math.floor(sim.snapshot().secondsToNextHalving)).toBe(40);
