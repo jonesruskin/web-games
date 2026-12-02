@@ -5,6 +5,9 @@ export default defineConfig({
   testDir: "tests/screenshots",
   outputDir: "test-results",
   fullyParallel: true,
+  // CI runners render WebGL in software on 2 cores: one test at a time, with headroom.
+  workers: process.env.CI ? 1 : undefined,
+  timeout: process.env.CI ? 60_000 : 30_000,
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 1 : 0,
   reporter: process.env.CI ? [["list"], ["html", { open: "never" }]] : "list",

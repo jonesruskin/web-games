@@ -1,4 +1,4 @@
-import { Application, Container, Graphics, Rectangle, Texture, TilingSprite } from "pixi.js";
+import { Application, Container, Graphics, GraphicsContext, Rectangle, Texture, TilingSprite } from "pixi.js";
 // Lets PixiJS run on pages whose security policy forbids eval (embedded or sandboxed portals).
 import "pixi.js/unsafe-eval";
 import { BALANCE } from "../content/balance";
@@ -40,12 +40,22 @@ interface Walker {
   pause: number;
   phase: number;
   readonly still: boolean;
+  /** Figure height, cached (measuring bounds every frame is slow). */
+  readonly height: number;
 }
 
+/** Something in a room that animates by changing a property, never by redrawing. */
+type RoomFx =
+  | { kind: "blink"; g: Graphics; speed: number }
+  | { kind: "glow"; g: Graphics }
+  | { kind: "spin"; g: Graphics }
+  | { kind: "flicker"; g: Graphics }
+  | { kind: "bubble"; g: Graphics; x: number; bottom: number; rise: number; offset: number };
+
 interface Flake {
+  readonly g: Graphics;
   x: number;
   y: number;
-  r: number;
   speed: number;
   drift: number;
 }
@@ -62,12 +72,16 @@ export interface SceneOptions {
 export class ShelterScene {
   private readonly world = new Container();
   private readonly sky = new Graphics();
-  private readonly ash = new Graphics();
+  private readonly ash = new Container();
   private readonly skyline = new Graphics();
   private readonly ground = new Graphics();
   private readonly misprint = new Graphics();
   private readonly ink = new Graphics();
-  private readonly fx = new Graphics();
+  /** Layers that rarely change are rendered once into textures (much faster on weak GPUs). */
+  private readonly skyLayer = new Container();
+  private readonly staticLayer = new Container();
+  private readonly fx = new Container();
+  private roomFx: RoomFx[] = [];
   private readonly door = new Graphics();
   private readonly people = new Container();
   private readonly marks = new Graphics();
@@ -86,7 +100,9 @@ export class ShelterScene {
     private readonly opts: SceneOptions,
   ) {
     this.doorT = opts.doorOpen ? 1 : 0;
-    this.world.addChild(this.sky, this.ash, this.skyline, this.ground, this.misprint, this.ink, this.fx, this.door, this.people, this.marks);
+    this.skyLayer.addChild(this.sky, this.skyline);
+    this.staticLayer.addChild(this.ground, this.misprint, this.ink);
+    this.world.addChild(this.skyLayer, this.ash, this.staticLayer, this.fx, this.door, this.people, this.marks);
     app.stage.addChild(this.world);
     this.layout = computeLayout(1, 1);
   }
@@ -118,7 +134,7 @@ export class ShelterScene {
   /** Screen point at the middle of a dweller's body (for tests and UI pointers). */
   dwellerPoint(id: string): { x: number; y: number } | null {
     const w = this.walkers.find((x) => x.founder.id === id);
-    return w ? { x: w.view.x, y: w.view.y - w.view.height * 0.45 } : null;
+    return w ? { x: w.view.x, y: w.view.y - w.height * 0.45 } : null;
   }
 
   getLayout(): SceneLayout {
@@ -130,6 +146,7 @@ export class ShelterScene {
     if (this.doorT > 0) this.slamAt = this.time;
   }
 
+  /** Paper grain, baked into the cached scenery texture so it costs nothing per frame. */
   private addGrain(): void {
     const size = 128;
     const canvas = document.createElement("canvas");
@@ -137,17 +154,17 @@ export class ShelterScene {
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
     const img = ctx.createImageData(size, size);
+    const ink = [0x1f, 0x4e, 0x5a] as const;
     for (let i = 0; i < img.data.length; i += 4) {
-      const v = 120 + Math.random() * 135;
-      img.data[i] = img.data[i + 1] = img.data[i + 2] = v;
-      img.data[i + 3] = Math.random() < 0.5 ? 40 : 0;
+      img.data[i] = ink[0];
+      img.data[i + 1] = ink[1];
+      img.data[i + 2] = ink[2];
+      img.data[i + 3] = Math.random() < 0.45 ? 10 + Math.random() * 26 : 0;
     }
     ctx.putImageData(img, 0, 0);
     this.grain = new TilingSprite({ texture: Texture.from(canvas), width: 1, height: 1 });
-    this.grain.alpha = 0.2;
-    this.grain.blendMode = "multiply";
     this.grain.eventMode = "none";
-    this.app.stage.addChild(this.grain);
+    this.staticLayer.addChild(this.grain);
   }
 
   private relayout(): void {
@@ -160,8 +177,15 @@ export class ShelterScene {
     this.lastSkyKey = "";
     this.drawGround();
     this.drawBunker();
+    this.refreshCache(this.staticLayer);
+    this.buildRoomFx();
     this.buildPeople();
     this.seedAsh();
+  }
+
+  private refreshCache(layer: Container): void {
+    if (layer.isCachedAsTexture) layer.updateCacheTexture();
+    else layer.cacheAsTexture({ resolution: this.app.renderer.resolution, antialias: true });
   }
 
   // ───────────────────────── static layers ─────────────────────────
@@ -302,6 +326,7 @@ export class ShelterScene {
     // Ceiling lamp.
     g.moveTo(x + r.w / 2, y).lineTo(x + r.w / 2, y + u * 0.8).stroke(thin);
     g.ellipse(x + r.w / 2, y + u * 1.0, u * 0.6, u * 0.3).fill(solid(0.9));
+    if (ink) g.poly([x + r.w / 2 - u * 0.5, y + u * 1.1, x + r.w / 2 + u * 0.5, y + u * 1.1, x + r.w * 0.8, floor, x + r.w * 0.2, floor]).fill({ color: PALETTE.warning, alpha: 0.05 });
 
     switch (id) {
       case "airlock": {
@@ -395,7 +420,7 @@ export class ShelterScene {
       const start = f.id === "kit" ? pos.x + pos.w * 0.18 : pos.x + pos.w * (0.25 + nth * 0.45);
       view.position.set(start, pos.y + pos.h - L.wall * 0.1);
       this.people.addChild(view);
-      this.walkers.push({ founder: f, view, room: pos, x: start, target: start, pause: Math.random() * 2, phase: Math.random() * 6, still });
+      this.walkers.push({ founder: f, view, room: pos, x: start, target: start, pause: Math.random() * 2, phase: Math.random() * 6, still, height: size });
     });
   }
 
@@ -409,14 +434,21 @@ export class ShelterScene {
 
   private seedAsh(): void {
     const L = this.layout;
+    this.ash.removeChildren().forEach((c) => c.destroy());
     const count = Math.round((L.w * (L.groundY - L.topBarH)) / 2600);
-    this.flakes = Array.from({ length: count }, () => ({
-      x: Math.random() * L.w,
-      y: L.topBarH + Math.random() * (L.groundY - L.topBarH),
-      r: L.rem * (0.08 + Math.random() * 0.1),
-      speed: L.rem * (0.6 + Math.random() * 1.2),
-      drift: L.rem * (Math.random() - 0.3) * 0.8,
-    }));
+    const dot = new GraphicsContext().circle(0, 0, 1).fill({ color: PALETTE.ink, alpha: 0.45 });
+    this.flakes = Array.from({ length: count }, () => {
+      const g = new Graphics(dot);
+      g.scale.set(L.rem * (0.08 + Math.random() * 0.1));
+      this.ash.addChild(g);
+      return {
+        g,
+        x: Math.random() * L.w,
+        y: L.topBarH + Math.random() * (L.groundY - L.topBarH),
+        speed: L.rem * (0.6 + Math.random() * 1.2),
+        drift: L.rem * (Math.random() - 0.3) * 0.8,
+      };
+    });
   }
 
   // ───────────────────────── dose-driven layers ─────────────────────────
@@ -503,6 +535,7 @@ export class ShelterScene {
       g.moveTo(tx, base - u * 2.5).lineTo(tx + u * 1.3, base - u * 3.6).moveTo(tx, base - u * 3.1).lineTo(tx - u * 1.1, base - u * 4.1).stroke({ width: Math.max(1, u * 0.22), color: PALETTE.ink, alpha: 0.85 });
       if (open[0]) g.circle(tx, base - u * 4.2, u * 1.4).fill({ color: PALETTE.healing, alpha: 0.85 });
     }
+    this.refreshCache(this.skyLayer);
   }
 
   // ───────────────────────── per frame ─────────────────────────
@@ -514,12 +547,10 @@ export class ShelterScene {
     this.drawSkyAndSkyline(snap);
 
     // Ash falls thick at first and thins out as the dose drops.
-    const a = this.ash;
-    a.clear();
     const live = Math.round(this.flakes.length * Math.pow(1 - this.healed, 0.8));
-    for (let i = 0; i < live; i++) {
-      const f = this.flakes[i];
-      if (!f) continue;
+    this.flakes.forEach((f, i) => {
+      f.g.visible = i < live;
+      if (!f.g.visible) return;
       f.y += f.speed * dt;
       f.x += (f.drift + Math.sin(this.time + i) * L.rem * 0.2) * dt;
       if (f.y > L.groundY) {
@@ -528,11 +559,10 @@ export class ShelterScene {
       }
       if (f.x > L.w) f.x -= L.w;
       if (f.x < 0) f.x += L.w;
-      a.circle(f.x, f.y, f.r);
-    }
-    a.fill({ color: PALETTE.ink, alpha: 0.45 });
+      f.g.position.set(f.x, f.y);
+    });
 
-    this.drawRoomFx(dt);
+    this.animateRoomFx();
     this.drawDoor();
     this.moveWalkers(dt);
 
@@ -540,14 +570,14 @@ export class ShelterScene {
     const m = this.marks;
     m.clear();
     for (const w of this.walkers) {
-      const top = w.view.y - w.view.height;
+      const top = w.view.y - w.height;
       if (w.founder.id === selected) {
         m.ellipse(w.view.x, w.view.y, L.rem * 1.3, L.rem * 0.35).stroke({ width: 2.5, color: PALETTE.warning });
         const bob = Math.sin(this.time * 5) * L.rem * 0.15;
         m.poly([w.view.x - L.rem * 0.4, top - L.rem * 0.9 + bob, w.view.x + L.rem * 0.4, top - L.rem * 0.9 + bob, w.view.x, top - L.rem * 0.3 + bob]).fill(PALETTE.warning);
       } else if (w.founder.id === hint) {
         const pulse = 0.5 + 0.5 * Math.sin(this.time * 4);
-        m.circle(w.view.x, w.view.y - w.view.height * 0.5, w.view.height * (0.6 + pulse * 0.12)).stroke({ width: 3, color: PALETTE.warning, alpha: 0.4 + pulse * 0.5 });
+        m.circle(w.view.x, w.view.y - w.height * 0.5, w.height * (0.6 + pulse * 0.12)).stroke({ width: 3, color: PALETTE.warning, alpha: 0.4 + pulse * 0.5 });
       }
     }
 
@@ -579,55 +609,63 @@ export class ShelterScene {
     if (visible > d.h * 0.5) g.circle(d.x + d.w / 2, d.y + d.h * 0.5, d.w * 0.32).fill(PALETTE.ink);
   }
 
-  private drawRoomFx(_dt: number): void {
+  /** Build each room's moving parts once; `animateRoomFx` only changes their properties. */
+  private buildRoomFx(): void {
     const L = this.layout;
-    const g = this.fx;
-    g.clear();
-    const t = this.time;
+    this.fx.removeChildren().forEach((c) => c.destroy());
+    this.roomFx = [];
+    const add = (fx: RoomFx) => {
+      this.fx.addChild(fx.g);
+      this.roomFx.push(fx);
+    };
     START_LAYOUT.forEach((row, f) =>
       row.forEach((id, c) => {
         const r = L.rooms[f]?.[c];
         if (!r || !id) return;
         const u = r.h / 10;
         const floor = r.y + r.h;
-        // Lamp light cone.
-        g.poly([r.x + r.w / 2 - u * 0.5, r.y + u * 1.1, r.x + r.w / 2 + u * 0.5, r.y + u * 1.1, r.x + r.w * 0.8, floor, r.x + r.w * 0.2, floor]).fill({ color: PALETTE.warning, alpha: 0.05 });
         switch (id) {
-          case "airlock": {
-            const on = Math.sin(t * 3) > 0;
-            g.circle(r.x + r.w - u * 0.7, r.y + u * 1.6, u * 0.45).fill({ color: PALETTE.warning, alpha: on ? 1 : 0.25 });
+          case "airlock":
+            add({ kind: "blink", g: new Graphics().circle(r.x + r.w - u * 0.7, r.y + u * 1.6, u * 0.45).fill(PALETTE.warning), speed: 3 });
             break;
-          }
           case "hydroponics": {
-            const glow = 0.18 + 0.06 * Math.sin(t * 1.5);
+            const lamps = new Graphics();
+            const glow = new Graphics();
             for (let i = 0; i < 2; i++) {
               const ry = floor - u * (2.0 + i * 3.3) - u * 2.6;
-              g.rect(r.x + r.w * 0.08, ry, r.w * 0.84, u * 0.35).fill({ color: PALETTE.warning, alpha: 0.9 });
-              g.poly([r.x + r.w * 0.08, ry + u * 0.35, r.x + r.w * 0.92, ry + u * 0.35, r.x + r.w * 0.96, ry + u * 2.6, r.x + r.w * 0.04, ry + u * 2.6]).fill({ color: PALETTE.warning, alpha: glow });
+              lamps.rect(r.x + r.w * 0.08, ry, r.w * 0.84, u * 0.35).fill({ color: PALETTE.warning, alpha: 0.9 });
+              glow.poly([r.x + r.w * 0.08, ry + u * 0.35, r.x + r.w * 0.92, ry + u * 0.35, r.x + r.w * 0.96, ry + u * 2.6, r.x + r.w * 0.04, ry + u * 2.6]).fill(PALETTE.warning);
             }
+            this.fx.addChild(lamps);
+            add({ kind: "glow", g: glow });
             break;
           }
           case "water": {
+            const ring = new GraphicsContext().circle(0, 0, 1).stroke({ width: 0.12, color: PALETTE.paper });
             for (let i = 0; i < 2; i++) {
               const tx = r.x + r.w * (0.12 + i * 0.42);
               for (let k = 0; k < 4; k++) {
-                const p = (t * 0.35 + k / 4 + i * 0.13) % 1;
-                g.circle(tx + r.w * (0.08 + 0.05 * k), floor - u * (0.6 + p * 3.4), u * (0.18 + 0.06 * k)).stroke({ width: 1.2, color: PALETTE.paper, alpha: 1 - p });
+                const g = new Graphics(ring);
+                g.scale.set(u * (0.18 + 0.06 * k));
+                add({ kind: "bubble", g, x: tx + r.w * (0.08 + 0.05 * k), bottom: floor - u * 0.6, rise: u * 3.4, offset: k / 4 + i * 0.13 });
               }
             }
             break;
           }
           case "generator": {
-            const cx = r.x + r.w * 0.72;
-            const cy = floor - u * 3.4;
-            const ang = t * 2.4;
+            const wheel = new Graphics();
             for (let k = 0; k < 4; k++) {
-              const a = ang + (k * Math.PI) / 2;
-              g.moveTo(cx, cy).lineTo(cx + Math.cos(a) * u * 2.3, cy + Math.sin(a) * u * 2.3).stroke({ width: Math.max(1.5, u * 0.3), color: PALETTE.ink });
+              const a = (k * Math.PI) / 2;
+              wheel.moveTo(0, 0).lineTo(Math.cos(a) * u * 2.3, Math.sin(a) * u * 2.3);
             }
-            g.circle(cx, cy, u * 0.5).fill(PALETTE.warning);
-            const flicker = Math.sin(t * 17) * Math.sin(t * 7) > 0.6 ? 0.3 : 1;
-            for (let k = 0; k < 3; k++) g.circle(r.x + r.w * (0.15 + k * 0.12), floor - u * 4.1, u * 0.3).fill({ color: PALETTE.warning, alpha: flicker });
+            wheel.stroke({ width: Math.max(1.5, u * 0.3), color: PALETTE.ink });
+            wheel.circle(0, 0, u * 0.5).fill(PALETTE.warning);
+            wheel.position.set(r.x + r.w * 0.72, floor - u * 3.4);
+            add({ kind: "spin", g: wheel });
+            const bulbs = new Graphics();
+            for (let k = 0; k < 3; k++) bulbs.circle(r.x + r.w * (0.15 + k * 0.12), floor - u * 4.1, u * 0.3);
+            bulbs.fill(PALETTE.warning);
+            add({ kind: "flicker", g: bulbs });
             break;
           }
           default:
@@ -635,6 +673,32 @@ export class ShelterScene {
         }
       }),
     );
+  }
+
+  private animateRoomFx(): void {
+    const t = this.time;
+    for (const fx of this.roomFx) {
+      switch (fx.kind) {
+        case "blink":
+          fx.g.alpha = Math.sin(t * fx.speed) > 0 ? 1 : 0.25;
+          break;
+        case "glow":
+          fx.g.alpha = 0.18 + 0.06 * Math.sin(t * 1.5);
+          break;
+        case "spin":
+          fx.g.rotation = t * 2.4;
+          break;
+        case "flicker":
+          fx.g.alpha = Math.sin(t * 17) * Math.sin(t * 7) > 0.6 ? 0.3 : 1;
+          break;
+        case "bubble": {
+          const p = (t * 0.35 + fx.offset) % 1;
+          fx.g.position.set(fx.x, fx.bottom - p * fx.rise);
+          fx.g.alpha = 1 - p;
+          break;
+        }
+      }
+    }
   }
 
   private moveWalkers(dt: number): void {
