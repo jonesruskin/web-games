@@ -356,7 +356,7 @@
   "ad.double": "Watch an ad: +{n} more Chrono",
   "ad.charge": "Watch an ad: +1 rewind",
   "toast.adCharge": "A spare rewind, borrowed from another timeline.",
-  "toast.achievement": "Achievement: {name} (+{chrono} Chrono)",
+  "toast.achievement": "Achievement: {entry} (+{chrono} Chrono)",
   "timeline.daily": "Daily: {boon} / {bane}",
   "timelines.endFirst": "Starting a new timeline ends this one. Its legacy is banked first.",
   "timelines.play": "Play",

@@ -460,7 +460,7 @@ export class Game {
     this.meta.chrono += a.chrono;
     this.achieved.push(id);
     this.hooks.play("quest");
-    this.toast("toast.achievement", { name: `achievement.${id}`, chrono: a.chrono }, "good");
+    this.toast("toast.achievement", { entry: `achievement.${id}`, chrono: a.chrono }, "good");
   }
 
   /** Achievements that can happen any time in a run. */

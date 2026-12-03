@@ -536,7 +536,7 @@ function Feedback({ t, v }: Props & { v: GameView }) {
       <div class="toasts" aria-live="polite">
         {v.toasts.map((x) => (
           <div key={x.id} class={`toast ${x.tone}`}>
-            {t(x.key, { ...x.params, ...(typeof x.params.family === "string" && x.params.family ? { family: t(`family.${x.params.family}`) } : {}), ...(typeof x.params.name === "string" && x.params.name ? { name: t(`person.${x.params.name}`) } : {}) })}
+            {t(x.key, { ...x.params, ...(typeof x.params.family === "string" && x.params.family ? { family: t(`family.${x.params.family}`) } : {}), ...(typeof x.params.name === "string" && x.params.name ? { name: t(`person.${x.params.name}`) } : {}), ...(typeof x.params.entry === "string" ? { entry: t(x.params.entry) } : {}) })}
           </div>
         ))}
       </div>

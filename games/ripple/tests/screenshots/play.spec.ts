@@ -49,7 +49,17 @@ async function tapTile(page: Page, tile: number) {
 async function build(page: Page, kind: string) {
   const tile = await page.evaluate((k) => window.__ripple?.suggest(k) ?? -1, kind);
   expect(tile, `a spot for ${kind}`).toBeGreaterThanOrEqual(0);
-  await tapTile(page, tile);
+  // A villager walking over the plot takes the tap (their card opens): close it and tap again.
+  for (let attempt = 0; attempt < 4; attempt++) {
+    await tapTile(page, tile);
+    const opened = await page
+      .getByTestId("build-menu")
+      .waitFor({ timeout: 10_000 })
+      .then(() => true)
+      .catch(() => false);
+    if (opened) break;
+    await page.keyboard.press("Escape");
+  }
   await expect(page.getByTestId("build-menu")).toBeVisible({ timeout: 30_000 });
   const option = page.getByTestId(`build-${kind}`);
   if (!(await option.isVisible())) {

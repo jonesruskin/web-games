@@ -272,6 +272,8 @@ export class IslandScene {
   }
 
   private readonly resizer = new ResizeObserver(() => this.resize());
+  /** The tutorial's suggested plot this frame, or -1. */
+  private hintTile = -1;
   private onKey: ((e: KeyboardEvent) => void) | null = null;
 
   /** Tear the scene down (switching islands builds a new one in the same host). */
@@ -726,15 +728,16 @@ export class IslandScene {
 
   private tap(clientX: number, clientY: number): void {
     const rect = this.renderer.domElement.getBoundingClientRect();
-    const who = this.villagerAt(clientX, clientY);
-    if (who >= 0) {
-      this.callbacks.onVillagerTap(who);
-      return;
-    }
     const ndc = new Vector2(((clientX - rect.left) / rect.width) * 2 - 1, -((clientY - rect.top) / rect.height) * 2 + 1);
     this.raycaster.setFromCamera(ndc, this.camera);
     const hit = this.raycaster.intersectObject(this.terrain.mesh, false)[0];
     const tile = hit ? this.nearestTile(hit.point.x, hit.point.z) : -1;
+    // The glowing tutorial plot always opens the build menu, even with villagers walking past it.
+    const who = tile >= 0 && tile === this.hintTile ? -1 : this.villagerAt(clientX, clientY);
+    if (who >= 0) {
+      this.callbacks.onVillagerTap(who);
+      return;
+    }
     if (tile >= 0) this.callbacks.onTileTap(tile, clientX, clientY);
     else this.callbacks.onBackgroundTap();
   }
@@ -1197,6 +1200,7 @@ export class IslandScene {
 
 
   private updateRings(view: SceneView): void {
+    this.hintTile = view.hint;
     const tiles: number[] = [];
     if (view.selected >= 0) tiles.push(view.selected);
     if (view.hint >= 0 && view.hint !== view.selected) tiles.push(view.hint);
