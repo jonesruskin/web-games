@@ -214,3 +214,77 @@ button.big { min-height: 52px; font-size: 18px; padding: 0 24px; }
 .tab.on { background: rgba(255, 211, 107, 0.22); border-color: var(--gold); color: var(--gold); }
 .tab.hinted { box-shadow: 0 0 0 2px var(--gold); animation: pulse 1.2s ease-in-out infinite; }
 @keyframes pulse { 50% { box-shadow: 0 0 0 4px rgba(255, 211, 107, 0.4); } }
+
+/* Villager card */
+#ui .villager-card, #ui .journal { pointer-events: auto; }
+.villager-card {
+  position: absolute; right: 8px; top: 70px; width: 250px; padding: 10px 12px; border-radius: 14px;
+  background: var(--panel-solid); border: 1px solid var(--panel-edge); display: flex; flex-direction: column; gap: 4px;
+  animation: arrive 0.3s ease-out;
+}
+.vc-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.vc-name { font-weight: 800; color: var(--gold); font-size: 16px; }
+.vc-age { font-size: 14px; color: var(--ink-dim); }
+.vc-line { font-size: 14px; display: flex; align-items: center; gap: 4px; }
+.vc-line.dim { color: var(--ink-dim); }
+.vc-buttons { display: flex; gap: 6px; margin-top: 4px; }
+.vc-buttons button:first-child { flex: 1; }
+
+/* Build menu details */
+.bo-name { display: flex; flex-direction: column; align-items: flex-start; line-height: 1.15; }
+.bo-protects { font-size: 14px; font-weight: 500; color: var(--ink-dim); }
+.bo-protects.some { color: var(--good); }
+.menu-empty { font-size: 14px; color: var(--ink-dim); padding: 6px 4px; }
+.rewind-risk { display: block; font-size: 14px; font-weight: 500; opacity: 0.85; }
+.rewind-options button { flex-direction: column; gap: 0; padding: 4px 12px; }
+.caret { font-size: 14px; }
+button.link { background: transparent; border: none; color: var(--sky); text-decoration: underline; min-height: 44px; }
+
+/* The journal: timelines, achievements, Chronicle */
+.journal { position: absolute; inset: 0; display: grid; place-items: center; background: rgba(8, 14, 20, 0.55); padding: 8px; box-sizing: border-box; z-index: 5; }
+.journal-card {
+  width: min(720px, 100%); max-height: calc(100vh - 16px); box-sizing: border-box; padding: 12px 14px; border-radius: 18px;
+  background: var(--panel-solid); border: 1px solid var(--panel-edge); display: flex; flex-direction: column; gap: 8px;
+}
+.journal-body { overflow-y: auto; min-height: 0; flex: 1; display: flex; flex-direction: column; gap: 8px; }
+.chronicle-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 5px; }
+.entry { padding: 6px 8px; border-radius: 10px; background: rgba(255, 255, 255, 0.05); font-size: 14px; color: var(--ink-dim); }
+.entry.found { background: rgba(159, 232, 255, 0.14); color: var(--ink); }
+.ach-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 6px; }
+.ach { padding: 8px; border-radius: 12px; background: rgba(255, 255, 255, 0.05); display: flex; flex-direction: column; gap: 2px; opacity: 0.75; }
+.ach.got { background: rgba(255, 211, 107, 0.16); opacity: 1; }
+.ach-name { font-weight: 800; }
+.ach.got .ach-name { color: var(--gold); }
+.ach-desc { font-size: 14px; color: var(--ink-dim); flex: 1; }
+.ach-reward { font-size: 14px; display: flex; align-items: center; gap: 3px; }
+
+/* Island picker and the daily island */
+.picker { display: flex; flex-direction: column; gap: 8px; }
+.daily-card, .island-card { padding: 10px; border-radius: 14px; background: rgba(255, 255, 255, 0.06); display: flex; flex-direction: column; gap: 4px; border: 1px solid var(--panel-edge); }
+.daily-card { background: linear-gradient(135deg, rgba(255, 211, 107, 0.18), rgba(159, 232, 255, 0.1)); border-color: rgba(255, 211, 107, 0.45); }
+.pk-head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.pk-name { font-weight: 800; font-size: 16px; }
+.pk-island { font-size: 18px; font-weight: 800; color: var(--gold); }
+.pk-desc { font-size: 14px; color: var(--ink-dim); flex: 1; }
+.pk-done { font-size: 14px; color: var(--good); }
+.pk-lock { font-size: 14px; color: var(--ink-dim); min-height: 44px; display: flex; align-items: center; }
+.island-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 6px; }
+.island-card.locked { opacity: 0.7; }
+.island-card.current { border-color: var(--gold); }
+.tag { font-size: 14px; padding: 0 8px; border-radius: 999px; background: rgba(255, 255, 255, 0.12); }
+.tag-fernholm { background: rgba(120, 200, 120, 0.3); }
+.tag-cinder { background: rgba(255, 120, 90, 0.3); }
+.twists { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 14px; }
+.boon { color: var(--good); }
+.bane { color: var(--bad); }
+.streak { margin-left: auto; font-size: 14px; padding: 0 8px; border-radius: 999px; background: rgba(255, 140, 60, 0.35); }
+
+/* Rewarded ads: always the player's choice, clearly marked */
+.ad-btn { background: rgba(159, 232, 255, 0.16); border-color: rgba(159, 232, 255, 0.5); }
+.ad-mark { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--sky); color: #10202c; font-size: 11px; }
+.rewind-ad { position: absolute; right: 8px; bottom: 80px; }
+.chrono-earned .bonus { font-size: 14px; color: var(--good); margin-left: 8px; }
+.achieved { display: flex; flex-wrap: wrap; gap: 4px; }
+.ach-pill { font-size: 14px; padding: 2px 10px; border-radius: 999px; background: rgba(255, 211, 107, 0.2); color: var(--gold); }
+.end-next { margin: 6px 0 0; font-size: 18px; color: var(--sky); }
+.mark.rumour .dot { display: block; width: 5px; height: 5px; margin-top: 6px; border-radius: 50%; background: rgba(255, 255, 255, 0.4); }

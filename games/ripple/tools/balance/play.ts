@@ -4,7 +4,7 @@
  */
 import { playPlayer, type HeadlessSim, type PlayerResult } from "@studio/balance-kit";
 import { BALANCE } from "../../src/content/balance";
-import { THIMBLE } from "../../src/content/islands";
+import { ISLANDS, THIMBLE } from "../../src/content/islands";
 import { BASE_MODS } from "../../src/content/upgrades";
 import { parseIsland } from "../../src/sim/island";
 import { legacy } from "../../src/sim/legacy";
@@ -12,7 +12,6 @@ import { Sim } from "../../src/sim/sim";
 import { builtCount, people } from "../../src/sim/state";
 import { decide, reactToEvents, type BotStyle } from "./bot";
 
-const island = parseIsland(THIMBLE);
 const TPY = BALANCE.time.ticksPerYear;
 /** The bot looks at the village once a second of game time. */
 const DECIDE_EVERY = BALANCE.time.ticksPerSecond;
@@ -64,7 +63,8 @@ function lost(losses: Readonly<Record<string, number>>, kind: string): number {
   return n;
 }
 
-export function playOne(seed: number, style: BotStyle): PlayerResult {
+export function playOne(seed: number, style: BotStyle, islandId = THIMBLE.id): PlayerResult {
+  const island = parseIsland(ISLANDS[islandId] ?? THIMBLE);
   const played = new Played(new Sim(island, BASE_MODS, seed), style);
   // Room for rewinds: each one replays years.
   const maxTicks = (BALANCE.time.endYear - BALANCE.time.startYear + REWIND_ALLOWANCE_YEARS) * TPY + 1;

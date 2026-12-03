@@ -10,7 +10,7 @@ describe("save schema", () => {
     expect(isRippleSave(emptySave())).toBe(true);
     const sim = new Sim(parseIsland(THIMBLE), BASE_MODS, 7);
     for (let i = 0; i < 100; i++) sim.step();
-    const save: RippleSave = { ...emptySave(), run: { seed: 7, island: "thimble", ...sim.serialize(), echoes: [] } };
+    const save: RippleSave = { ...emptySave(), run: { seed: 7, island: "thimble", ...sim.serialize(), echoes: [], rewinds: 0, adCharge: false } };
     expect(isRippleSave(JSON.parse(JSON.stringify(save)))).toBe(true);
   });
 
@@ -21,8 +21,8 @@ describe("save schema", () => {
     }
   });
 
-  it("is at version 3 and turns an old letter-puzzle save into a fresh one", () => {
-    expect(saveMigrator.currentVersion).toBe(3);
+  it("is at version 4 and turns an old letter-puzzle save into a fresh one", () => {
+    expect(saveMigrator.currentVersion).toBe(4);
     const old = { version: 1, savedAt: 0, data: { current: 2, letters: { "thimble-hale": { nudges: 1, stars: 2 } } } };
     expect(saveMigrator.migrate(old).data).toEqual(emptySave());
   });

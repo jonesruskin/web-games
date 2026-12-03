@@ -1,7 +1,9 @@
 import { BALANCE } from "../content/balance";
 import { BUILD_MENU, BUILDINGS } from "../content/buildings";
 import { CHRONICLE } from "../content/chronicle";
-import { ISLANDS, THIMBLE } from "../content/islands";
+import { ACHIEVEMENT_GOALS, ACHIEVEMENTS } from "../content/achievements";
+import { DAILY, dailyPlan, dayKey, previousDay, withTwists, type DailyPlan } from "../content/daily";
+import { ISLAND_ORDER, ISLANDS, THIMBLE } from "../content/islands";
 import { QUESTS } from "../content/quests";
 import { UPGRADES, modsFor } from "../content/upgrades";
 import type { Sound } from "../audio/synth";
@@ -115,6 +117,19 @@ export interface EndView {
   readonly best: boolean;
   /** Chronicle entries found this run. */
   readonly discovered: readonly string[];
+  /** Achievements earned this run. */
+  readonly achieved: readonly string[];
+  /** Daily island: the streak bonus paid, and the streak. */
+  readonly dailyBonus: number;
+  /** The Chrono was doubled by a rewarded ad. */
+  readonly doubled: boolean;
+}
+
+/** An island in the picker. */
+export interface IslandChoice {
+  readonly id: string;
+  readonly unlocked: boolean;
+  readonly finished: boolean;
 }
 
 /** Everything the HUD draws, refreshed about ten times a second. */
@@ -160,6 +175,16 @@ export interface GameView {
   readonly shopOpen: boolean;
   readonly meta: MetaSave;
   readonly muted: boolean;
+  readonly island: string;
+  /** Today's daily island, and the plan this run follows if it is a daily run. */
+  readonly today: DailyPlan;
+  readonly daily: DailyPlan | null;
+  readonly dailyDoneToday: boolean;
+  readonly islands: readonly IslandChoice[];
+  /** A rewarded ad can grant a rewind now (no charges left, not used this run). */
+  readonly adCharge: boolean;
+  readonly adBusy: boolean;
+  readonly achievementsOpen: boolean;
 }
 
 export interface GameHooks {
@@ -171,6 +196,14 @@ export interface GameHooks {
   setMuted(muted: boolean): void;
   /** The run ended or a new one began (for the platform's gameplay start/stop). */
   playing(active: boolean): void;
+  /** Show a rewarded ad the player asked for; resolves true if they earned the reward. */
+  rewarded(): Promise<boolean>;
+  /** A natural break between runs: the platform may show an ad (its rules decide). */
+  midgame(): Promise<void>;
+  /** Rebuild the 3D scene for the current island (after switching islands: it is built per island). */
+  reload(): void;
+  /** Today's date (injected for tests). */
+  now(): Date;
 }
 
 const PUBLISH_SECONDS = 0.1;
@@ -222,6 +255,13 @@ export class Game {
   private following = false;
   private chronicleOpen = false;
   private discovered: string[] = [];
+  private achieved: string[] = [];
+  private day: string | undefined;
+  private runRewinds = 0;
+  private adChargeUsed = false;
+  private adBusy = false;
+  private achievementsOpen = false;
+  private adPaused = false;
   private glowCache: { key: string; glow: Float32Array | null } = { key: "", glow: null };
 
   constructor(
@@ -236,6 +276,9 @@ export class Game {
       this.seed = run.seed;
       this.sim = new Sim(this.island, run.state.mods, run.seed, QUESTS, { state: run.state, rng: run.rng, charges: run.charges });
       this.sim.echoes = run.echoes;
+      this.day = run.day;
+      this.runRewinds = run.rewinds;
+      this.adChargeUsed = run.adCharge;
     } else {
       this.seed = this.newSeed();
       this.sim = new Sim(this.island, modsFor(this.meta.upgrades), this.seed);
@@ -254,7 +297,7 @@ export class Game {
   tick(dt: number): void {
     this.clock += dt;
     const sim = this.sim;
-    if (!sim.state.ended && !this.end) {
+    if (!sim.state.ended && !this.end && !this.adPaused) {
       this.acc += dt * BALANCE.time.speeds[this.speed]! * BALANCE.time.ticksPerSecond;
       let steps = 0;
       while (this.acc >= 1 && steps < MAX_STEPS_PER_FRAME) {
@@ -313,6 +356,7 @@ export class Game {
           play("built");
           this.pop(e.tile, "✓", "built");
           this.discover(`build:${e.building}`);
+          if (e.building === "wonder") this.achieve("orrery");
           break;
         case "born":
           this.toast("toast.born", { family: e.family }, "good");
@@ -329,6 +373,7 @@ export class Game {
         case "retire":
           break;
         case "winter":
+          this.checkLive();
           play("winter");
           if (e.shortFood > 0 || e.shortWood > 0) {
             this.toast(e.harsh ? "toast.harshWinterShort" : "toast.winterShort", { food: e.shortFood, wood: e.shortWood }, "bad");
@@ -365,6 +410,7 @@ export class Game {
           play("built");
           this.pop(e.tile, "✓", "built");
           this.discover("townhouse");
+          this.checkLive();
           break;
         case "ruined":
           break;
@@ -373,6 +419,11 @@ export class Game {
           this.banner = { era: e.era, until: this.clock + BANNER_SECONDS };
           this.hooks.celebrate();
           this.discover(`era:${e.era}`);
+          this.meta.bestEra = Math.max(this.meta.bestEra, e.era);
+          if (e.era >= BALANCE.eras.length - 1) {
+            this.achieve("city");
+            if (this.sim.year < ACHIEVEMENT_GOALS.cityBefore) this.achieve("cityFast");
+          }
           break;
         case "quest": {
           play("quest");
@@ -397,6 +448,29 @@ export class Game {
     this.meta.chrono += CHRONICLE_CHRONO;
     this.discovered.push(id);
     this.toast("toast.chronicle", { entry: `chronicle.${id}` }, "info");
+    if (this.meta.chronicle.length >= ACHIEVEMENT_GOALS.chronicle) this.achieve("chronicle20");
+  }
+
+  /** Earn an achievement once, ever: Chrono and a toast. */
+  private achieve(id: string): void {
+    if (this.meta.achievements.includes(id)) return;
+    const a = ACHIEVEMENTS.find((x) => x.id === id);
+    if (!a) return;
+    this.meta.achievements.push(id);
+    this.meta.chrono += a.chrono;
+    this.achieved.push(id);
+    this.hooks.play("quest");
+    this.toast("toast.achievement", { name: `achievement.${id}`, chrono: a.chrono }, "good");
+  }
+
+  /** Achievements that can happen any time in a run. */
+  private checkLive(): void {
+    const s = this.sim.state;
+    const G = ACHIEVEMENT_GOALS;
+    if (s.peakPeople >= G.people) this.achieve("people100");
+    if (new Set(s.villagers.filter((v) => v.phase !== "leave").map((v) => v.family)).size >= G.families) this.achieve("families15");
+    if (s.buildings.filter((b) => b.kind === "house" && b.level > 1 && b.ruin === 0).length >= G.townhouses) this.achieve("townhouses10");
+    if (s.resources.gold >= G.gold) this.achieve("gold150");
   }
 
   private toast(key: string, params: Record<string, string | number>, tone: Toast["tone"]): void {
@@ -607,6 +681,7 @@ export class Game {
       return;
     }
     this.discover("rewind");
+    this.runRewinds += 1;
     if (erased.some((q) => questProgress(this.island, this.sim.state, q).erased === undefined)) this.discover("paradox");
     this.hooks.play("rewind");
     this.rewindOpen = false;
@@ -629,7 +704,21 @@ export class Game {
     this.meta.chrono += l.chrono;
     this.meta.bestLegacy = Math.max(this.meta.bestLegacy, l.score);
     this.meta.runs += 1;
-    this.end = { legacy: l, year: this.sim.year, reason, best, discovered: [...this.discovered] };
+    this.checkLive();
+    let dailyBonus = 0;
+    if (reason === "finished") {
+      const id = this.island.def.id;
+      if (!this.meta.finishedOn.includes(id)) this.meta.finishedOn.push(id);
+      this.achieve("finish");
+      if (id === "fernholm") this.achieve("fernholm");
+      if (id === "cinder") this.achieve("cinder");
+      if (ISLAND_ORDER.every((x) => this.meta.finishedOn.includes(x))) this.achieve("allIslands");
+      if (this.runRewinds === 0) this.achieve("noRewind");
+      const lost = Object.entries(this.sim.state.losses).reduce((n, [k, v]) => (k.startsWith("blight:") ? n : n + v), 0);
+      if (lost === 0) this.achieve("unscathed");
+      if (this.day) dailyBonus = this.finishDaily(this.day, l.score);
+    }
+    this.end = { legacy: l, year: this.sim.year, reason, best, discovered: [...this.discovered], achieved: [...this.achieved], dailyBonus, doubled: false };
     this.menu = null;
     this.rewindOpen = false;
     this.hooks.play(reason === "finished" ? "fanfare" : "leave");
@@ -637,6 +726,78 @@ export class Game {
     this.hooks.playing(false);
     this.save();
     this.publish();
+  }
+
+  /** A daily island reached 2100: keep the day's best, grow the streak, pay the streak bonus. */
+  private finishDaily(day: string, score: number): number {
+    const m = this.meta;
+    let bonus = 0;
+    if (m.dailyLast !== day) {
+      m.dailyStreak = m.dailyLast === previousDay(day) ? m.dailyStreak + 1 : 1;
+      m.dailyLast = day;
+      m.dailyBest = 0;
+      bonus = DAILY.bonusPerStreakDay * Math.min(m.dailyStreak, DAILY.maxStreak);
+      m.chrono += bonus;
+    }
+    m.dailyBest = Math.max(m.dailyBest, score);
+    this.achieve("daily");
+    if (m.dailyStreak >= ACHIEVEMENT_GOALS.streak) this.achieve("streak3");
+    return bonus;
+  }
+
+  /** The rewarded ad in the rewind menu: one extra rewind per run, only when none are left. */
+  async adForCharge(): Promise<void> {
+    if (this.adBusy || this.adChargeUsed || this.sim.charges > 0 || this.end) return;
+    this.adBusy = true;
+    this.publish();
+    const ok = await this.hooks.rewarded();
+    this.adBusy = false;
+    if (ok) {
+      this.adChargeUsed = true;
+      this.sim.charges += 1;
+      this.hooks.play("quest");
+      this.toast("toast.adCharge", {}, "good");
+      this.save();
+    }
+    this.publish();
+  }
+
+  /** The rewarded ad on the end screen: the run's Chrono again. */
+  async adForChrono(): Promise<void> {
+    const end = this.end;
+    if (this.adBusy || !end || end.doubled) return;
+    this.adBusy = true;
+    this.publish();
+    const ok = await this.hooks.rewarded();
+    this.adBusy = false;
+    if (ok && this.end === end) {
+      this.meta.chrono += end.legacy.chrono;
+      this.end = { ...end, doubled: true };
+      this.hooks.play("quest");
+      this.save();
+    }
+    this.publish();
+  }
+
+  /** Freeze time while an ad plays (the ads manager calls this). */
+  setAdPaused(paused: boolean): void {
+    this.adPaused = paused;
+  }
+
+  openAchievements(open: boolean): void {
+    this.achievementsOpen = open;
+    this.publish();
+  }
+
+  /** Whether a timeline can start on this island yet. */
+  islandUnlocked(id: string): boolean {
+    if (id === "fernholm") return this.meta.runs >= 1;
+    if (id === "cinder") return this.meta.bestEra >= BALANCE.eras.length - 1;
+    return id in ISLANDS;
+  }
+
+  private today(): DailyPlan {
+    return dailyPlan(dayKey(this.hooks.now()));
   }
 
   /** End the run now (from the menu), banking its legacy. */
@@ -669,10 +830,31 @@ export class Game {
     this.publish();
   }
 
-  newRun(): void {
-    this.seed = this.newSeed();
-    this.sim = new Sim(this.island, modsFor(this.meta.upgrades), this.seed);
+  /** Start a new timeline: on the same island, another unlocked one, or today's daily island. */
+  async newRun(choice: { island?: string; daily?: boolean } = {}): Promise<void> {
+    if (this.adBusy) return;
+    const plan = choice.daily ? this.today() : null;
+    const islandId = plan ? plan.island : choice.island && this.islandUnlocked(choice.island) ? choice.island : this.island.def.id;
+    const def = ISLANDS[islandId] ?? THIMBLE;
+    if (this.end) {
+      // A natural break between timelines: the only place an unasked-for ad may appear.
+      this.adBusy = true;
+      this.publish();
+      await this.hooks.midgame();
+      this.adBusy = false;
+    }
+    const switching = def.id !== this.island.def.id;
+    this.island = switching ? parseIsland(def) : this.island;
+    this.seed = plan ? plan.seed : this.newSeed();
+    this.day = plan?.day;
+    this.runRewinds = 0;
+    this.adChargeUsed = false;
+    this.achieved = [];
+    this.achievementsOpen = false;
+    const mods = modsFor(this.meta.upgrades);
+    this.sim = new Sim(this.island, plan ? withTwists(mods, plan) : mods, this.seed);
     this.end = null;
+    if (switching) this.hooks.reload();
     this.shopOpen = false;
     this.menu = null;
     this.toasts = [];
@@ -738,12 +920,28 @@ export class Game {
     const s = this.sim.state;
     for (const [k, n] of Object.entries(res)) if (k in s.resources && typeof n === "number") s.resources[k as Resource] += n;
     if (era !== undefined) s.era = Math.max(s.era, Math.min(BALANCE.eras.length - 1, era));
+    this.meta.bestEra = Math.max(this.meta.bestEra, s.era);
     this.publish();
+  }
+
+  /** Test hook: build `kind` on its suggested plot, if it can go there. */
+  placeSuggested(kind: string): boolean {
+    if (!(kind in BUILDINGS)) return false;
+    const tile = suggestSite(this.island, this.sim.state, kind as BuildingKind);
+    const ok = tile >= 0 && this.sim.place(kind as BuildingKind, tile) === null;
+    this.handle(this.sim.drain());
+    this.publish();
+    return ok;
   }
 
   /** Test hook: run the sim forward without rendering. */
   skip(years: number): void {
-    const until = this.sim.tick + years * BALANCE.time.ticksPerYear;
+    this.skipTicks(years * BALANCE.time.ticksPerYear);
+  }
+
+  /** Test hook: run `ticks` sim ticks, handling events as play would. */
+  skipTicks(ticks: number): void {
+    const until = this.sim.tick + ticks;
     while (this.sim.tick < until && !this.sim.state.ended && !this.end) {
       this.sim.step();
       this.handle(this.sim.drain());
@@ -752,7 +950,18 @@ export class Game {
   }
 
   saveData(): RippleSave {
-    const run: RunSave | null = this.end || this.sim.state.ended ? null : { seed: this.seed, island: this.island.def.id, ...this.sim.serialize(), echoes: [...this.sim.echoes] };
+    const run: RunSave | null =
+      this.end || this.sim.state.ended
+        ? null
+        : {
+            seed: this.seed,
+            island: this.island.def.id,
+            ...this.sim.serialize(),
+            echoes: [...this.sim.echoes],
+            rewinds: this.runRewinds,
+            adCharge: this.adChargeUsed,
+            ...(this.day ? { day: this.day } : {}),
+          };
     return { meta: this.meta, run };
   }
 
@@ -843,6 +1052,14 @@ export class Game {
       shopOpen: this.shopOpen,
       meta: this.meta,
       muted: this.meta.muted,
+      island: this.island.def.id,
+      today: this.today(),
+      daily: this.day ? dailyPlan(this.day) : null,
+      dailyDoneToday: this.meta.dailyLast === this.today().day,
+      islands: ISLAND_ORDER.map((id) => ({ id, unlocked: this.islandUnlocked(id), finished: this.meta.finishedOn.includes(id) })),
+      adCharge: !this.adChargeUsed && sim.charges === 0 && !this.end && !s.ended,
+      adBusy: this.adBusy,
+      achievementsOpen: this.achievementsOpen,
     };
   }
 }

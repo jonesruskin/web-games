@@ -1,5 +1,5 @@
 import { BALANCE } from "../content/balance";
-import type { Island } from "./island";
+import { disasterYears, type Island } from "./island";
 import { builtCount, familiesPresent, lossesOf, people, yearOf, type SimState } from "./state";
 import type { BuildingKind, Disaster, Resource } from "./types";
 
@@ -9,8 +9,8 @@ export type QuestGoal =
   | { readonly kind: "people"; readonly count: number }
   | { readonly kind: "era"; readonly era: number }
   | { readonly kind: "stock"; readonly resource: Resource; readonly amount: number }
-  /** Nothing lost to that year's disaster. */
-  | { readonly kind: "safe"; readonly disaster: Disaster; readonly year: number }
+  /** Nothing lost to the island's nth disaster of this kind (0 = the first), so letters fit every island. */
+  | { readonly kind: "safe"; readonly disaster: Disaster; readonly nth: number }
   /** The writer's family is still on the island in that year. */
   | { readonly kind: "family"; readonly family: string; readonly year: number };
 
@@ -41,6 +41,11 @@ export function departedYear(state: SimState, family: string): number | undefine
   return undefined;
 }
 
+/** The year a "safe" letter is about: the island's nth disaster of that kind. */
+export function safeYear(island: Island, g: { readonly disaster: Disaster; readonly nth: number }): number | undefined {
+  return disasterYears(island, g.disaster)[g.nth];
+}
+
 export function questProgress(island: Island, state: SimState, q: QuestDef): QuestProgress {
   const p = goalProgress(island, state, q);
   if (p.done) return p;
@@ -68,7 +73,9 @@ function goalProgress(island: Island, state: SimState, q: QuestDef): QuestProgre
       return { value: n, target: g.amount, done: n >= g.amount, failed: false };
     }
     case "safe": {
-      const losses = lossesOf(state, g.disaster, g.year);
+      const when = safeYear(island, g);
+      if (when === undefined) return { value: 0, target: 0, done: true, failed: false };
+      const losses = lossesOf(state, g.disaster, when);
       const past = losses !== undefined;
       return { value: past ? losses : 0, target: 0, done: past && losses === 0, failed: past && losses > 0 };
     }

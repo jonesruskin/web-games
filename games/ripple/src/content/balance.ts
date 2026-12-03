@@ -113,6 +113,8 @@ export const BALANCE = {
     toolWood: 2,
     toolStone: 1,
     toolsOut: 3,
+    /** Workshops stop once this many tools are in store. */
+    toolCap: 40,
     toolTicks: 30,
     /** With tools in store every job goes this much faster; each winter one tool wears out per this many workers. */
     toolSpeed: 1.35,
@@ -275,6 +277,9 @@ export const BALANCE = {
 
   platform: {
     sdkTimeoutSeconds: 5,
+    /** Never two ads within this many seconds; no midgame ad this early in a session. */
+    adGapSeconds: 30,
+    noMidgameBeforeSeconds: 180,
   },
 } as const;
 

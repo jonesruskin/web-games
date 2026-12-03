@@ -201,23 +201,80 @@ tutorial (house, woodcutter, farm), with a pointer to a suggested plot.
   | Fair trade | +50% gold per sale | 30 / 70 |
   | Bucket brigade | Wells reach 1 tile further | 25 / 60 |
 
-- **Save v3** holds meta progress (Chrono, upgrades, best legacy, runs, mute, tutorial, Chronicle)
+- **Save v4 (R3)** adds the best era, the islands finished, achievements and the daily streak to
+  the meta, and the day, rewinds used and ad charge to the run. Older saves keep their meta
+  progress; their run restarts.
+- **Save v3** held meta progress (Chrono, upgrades, best legacy, runs, mute, tutorial, Chronicle)
   and the run in progress. A v1 save migrates to an empty save; a v2 (R1) save keeps its meta
   progress, gains an empty Chronicle, and restarts its run.
 
+### Islands (R3)
+
+Three islands, each with its own map, river, dock and fixed century of disasters. Letters about
+disasters point at "the island's first flood", "its second storm" and so on, so every letter works on
+every island.
+
+| Island | Character | Unlocks |
+| --- | --- | --- |
+| Thimble Isle | Balanced: every disaster, evenly spaced | From the start |
+| Fernholm | Gentle: deep woods, wide meadows, frequent floods and harsh winters | After any finished run (win or lose) |
+| Cinder Key | Harsh: scarce timber, rich stone, storms and fires all century | After reaching the City era anywhere |
+
+The game always starts straight into play on the last island played (Thimble Isle on a first visit).
+Switching islands saves the new run and rebuilds the 3D scene for the new island in place, with no page reload.
+
+### The daily island (R3)
+
+Every calendar day picks one island, one seed, one **boon** and one **bane** (for example "Early
+spring: trees grow 40% faster" with "Short days: build 20% slower"). It is the same for every player
+that day and is played with the player's own upgrades.
+
+- Reaching 2100 on the daily island extends the **streak** (consecutive days) and pays
+  10 Chrono × the streak, capped at 7 days.
+- The day's best legacy is kept.
+- The daily island can be played from the start, even on a locked island: a preview of what is ahead.
+
+### Achievements (R3)
+
+16 long-term goals across runs, each paying 10–40 Chrono once:
+- reach 2100; reach the City era, or reach it before 1980;
+- 100 villagers; 15 families; 10 townhouses; 150 gold;
+- the Great Orrery; reach 2100 with no rewind, or with no building lost to disaster;
+- reach 2100 on Fernholm, on Cinder Key, and on every island;
+- finish a daily island, and a 3-day streak;
+- 20 Chronicle entries.
+
+### The journal (R3)
+
+The book button opens the journal, with three tabs:
+- **Timelines:** today's daily island and the island picker. Starting a new timeline mid-run banks
+  this run first.
+- **Achievements.**
+- **Chronicle.**
+
+The end screen shows the same picker under the Chrono workshop.
+
 ## 9. Pacing targets (checked by `tools/balance`)
 
-| Moment | Target | R2 bot result (30 runs, p50) |
+| Moment | Target | R3 bot result on Thimble Isle (30 runs, p50) |
 | --- | --- | --- |
 | First house | < 1 min | ~6 s (bots tap instantly) |
 | Village era | ≤ 5 min (CI limit) | 1.1 min |
-| 20 villagers | 3 min | 2.3 min |
-| Town era | ~6 min | 5.1 min (93% of runs) |
-| City era | ~9 min | 8.8 min (90%) |
-| Great Orrery built | a stretch goal | 11.5 min (33%) |
-| Run reaches 2100 (steady bot) | almost always | 100% |
-| Greedy play fails more | yes | 80% finish (steady 100%) |
-| Chrono per finished run | 40–250 | ~162 |
+| 20 villagers | 3 min | 1.9 min |
+| Town era | ~6 min | 4.5 min (100% of runs) |
+| City era | ~9 min | 7.7 min (100%) |
+| Great Orrery built | a stretch goal | 10.9 min (43%) |
+| Run reaches 2100 | almost always | 97% |
+| Greedy flood-plain play loses more to floods | yes | yes (p90 77 buildings) |
+| Chrono per finished run | 40–250 | ~168 |
+
+Per island (`pnpm --filter ripple balance --island <id>`, 30 runs):
+
+| Island | City era | Orrery | Reached 2100 | Families that left (p50) |
+| --- | --- | --- | --- | --- |
+| Thimble Isle | 100% | 43% | 97% | 0 |
+| Fernholm (gentle) | 97% | 47% | 100% | 0 |
+| Cinder Key (harsh) | 67% | 20% | 80% | 8 |
 
 The bots know every disaster year and react perfectly. A first-time human is much slower and
 misses counters, so they should lose buildings and families and need rewinds; the target is that
@@ -249,20 +306,28 @@ Each sound has a minimum gap, so busy villages don't roar.
 
 ## 12. Monetisation (R3)
 
-- Rewarded ads: an extra rewind charge, and double Chrono at the end of a run.
-- One midgame ad between runs only, never during play.
-- Nothing in R1.
+Built in R3, always through `packages/platform`'s `AdsManager`:
+
+- **Rewarded ads.** Always the player's choice and clearly marked with a ▶.
+  - A spare rewind: offered beside the Rewind button only when no charges are left, once per run.
+  - The run's Chrono again: on the end screen, once per run.
+  - A reward is given only when the ad finishes.
+- **Midgame ad.** Only between timelines, when the player starts a new one from the end screen,
+  never during play. The manager's rules apply: nothing in the first 3 minutes of a session, and
+  never two ads within 30 s.
+- Time freezes and sound mutes while an ad plays.
 
 ## 13. Milestones
 
 - **R1, the core loop (done):** the live sim, 10 buildings in 2 eras, winters and floods,
   foresight, rewind and echoes, letters, speeds, sound, legacy and 6 upgrades, save v2, the balance
   bots, tests.
-- **R2, depth (this build):**
+- **R2, depth (done):**
   - Town and City eras, 19 buildings in 4 tabs, production chains (bakery, tools, gold), the
     townhouse upgrade and the Great Orrery;
   - storms, blight and fire, each with a first-era counter;
   - the paradox, named villagers with a follow camera, the Chronicle codex, 12 upgrades.
-- **R3, retention:** more islands, a daily seeded island, achievements, rewarded ads.
+- **R3, retention (this build):** Fernholm and Cinder Key, the daily island with streaks, 16
+  achievements, the journal, rewarded ads and the between-runs midgame ad, save v4.
 - **R4, polish and compliance:** a juice pass, low-end performance, the thumbnail, the trademark
   check.

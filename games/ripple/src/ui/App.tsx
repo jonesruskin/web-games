@@ -3,9 +3,11 @@ import type { JSX } from "preact";
 import { useEffect, useState } from "preact/hooks";
 import { BALANCE } from "../content/balance";
 import { BUILD_TABS, BUILDINGS } from "../content/buildings";
+import { ACHIEVEMENTS } from "../content/achievements";
 import { CHRONICLE } from "../content/chronicle";
 import { UPGRADES } from "../content/upgrades";
-import type { QuestDef, QuestProgress } from "../sim/quests";
+import type { Island } from "../sim/island";
+import { safeYear, type QuestDef, type QuestProgress } from "../sim/quests";
 import type { BuildingKind, Resource } from "../sim/types";
 import type { Game, GameView, Letter, Menu } from "./game";
 import type { Store } from "./store";
@@ -246,7 +248,7 @@ function Controls({ game, t, v }: Props & { v: GameView }) {
 // ---------------------------------------------------------------------------------------------
 // Letters from the future
 
-function questText(t: Translate, q: QuestDef): string {
+function questText(t: Translate, q: QuestDef, island: Island): string {
   const g = q.goal;
   switch (g.kind) {
     case "build":
@@ -258,7 +260,7 @@ function questText(t: Translate, q: QuestDef): string {
     case "stock":
       return t("quest.stock", { amount: g.amount, resource: t(`res.${g.resource}`) });
     case "safe":
-      return t(`quest.safe.${g.disaster}`, { year: g.year });
+      return t(`quest.safe.${g.disaster}`, { year: safeYear(island, g) ?? "" });
     case "family":
       return t("quest.family", { family: t(`family.${g.family}`), year: g.year });
   }
@@ -306,7 +308,7 @@ function Letters({ game, t, v }: Props & { v: GameView }) {
             <div class="seal">{t(`person.${l.def.from.name}`).charAt(0)}</div>
             <div class="letter-body">
               <div class="letter-from">{t("letter.from", { name: t(`person.${l.def.from.name}`), family: t(`family.${l.def.from.family}`) })}</div>
-              <div class="letter-ask">{questText(t, l.def)}</div>
+              <div class="letter-ask">{questText(t, l.def, game.island)}</div>
             </div>
             <div class="letter-side">
               <div class="letter-progress">{progressText(t, l)}</div>
@@ -355,7 +357,7 @@ function Timeline({ game, t, v }: Props & { v: GameView }) {
             const label = t(`mark.${m.kind}`, { year: m.year });
             return (
               <span key={`${m.kind}${m.year}`} class={cls} style={{ left: pos(m.year) }} title={m.known || past ? label : t("mark.unknown")}>
-                {m.known || past ? <Icon name={m.kind} size={14} /> : "?"}
+                {m.known || past ? <Icon name={m.kind} size={14} /> : <span class="dot" />}
               </span>
             );
           })}
@@ -363,7 +365,9 @@ function Timeline({ game, t, v }: Props & { v: GameView }) {
         </div>
         <div class="ends">
           <span>{startYear}</span>
-          <span class="sight-label">{t("timeline.foresight", { years: v.foresight })}</span>
+          <span class="sight-label">
+            {v.daily ? t("timeline.daily", { boon: t(`daily.boon.${v.daily.boon.id}`), bane: t(`daily.bane.${v.daily.bane.id}`) }) : t(`island.${v.island}`)} · {t("timeline.foresight", { years: v.foresight })}
+          </span>
           <span>{endYear}</span>
         </div>
       </div>
@@ -376,6 +380,11 @@ function Timeline({ game, t, v }: Props & { v: GameView }) {
           ))}
         </span>
       </button>
+      {v.adCharge && !v.rewindOpen ? (
+        <button class="ad-btn rewind-ad" disabled={v.adBusy} onClick={() => void game.adForCharge()} data-testid="ad-charge">
+          <span class="ad-mark">▶</span> {t("ad.charge")}
+        </button>
+      ) : null}
       {v.rewindOpen ? (
         <div class="rewind-pop" data-testid="rewind-pop">
           <div class="rewind-title">{t("rewind.title")}</div>
@@ -596,26 +605,123 @@ function VillagerCard({ game, t, v }: Props & { v: GameView }) {
   );
 }
 
-function Chronicle({ game, t, v }: Props & { v: GameView }) {
-  const found = new Set(v.meta.chronicle);
+type JournalTab = "timelines" | "achievements" | "chronicle";
+
+/** Today's daily island and the islands a new timeline can start on. */
+function IslandPicker({ game, t, v }: Props & { v: GameView }) {
+  const d = v.today;
+  const inRun = !v.end;
+  const go = (choice: { island?: string; daily?: boolean }) => {
+    if (inRun) {
+      // Starting over banks this timeline first: the legacy screen shows, with the same choices.
+      game.openChronicle(false);
+      game.retire();
+      return;
+    }
+    void game.newRun(choice);
+  };
   return (
-    <div class="chronicle" data-testid="chronicle">
-      <div class="chronicle-card">
-        <div class="shop-head">
-          <span>{t("chronicle.title")}</span>
-          <span>
-            {found.size}/{CHRONICLE.length}
-          </span>
+    <div class="picker" data-testid="picker">
+      {inRun ? <p class="end-sub">{t("timelines.endFirst")}</p> : null}
+      <div class="daily-card">
+        <div class="pk-head">
+          <Icon name="chrono" size={18} />
+          <span class="pk-name">{t("daily.title")}</span>
+          {v.meta.dailyStreak > 0 ? <span class="streak">{t("daily.streak", { n: v.meta.dailyStreak })}</span> : null}
         </div>
-        <p class="end-sub">{t("chronicle.help")}</p>
-        <div class="chronicle-grid">
-          {CHRONICLE.map((id) => (
-            <div key={id} class={`entry ${found.has(id) ? "found" : ""}`}>
-              {found.has(id) ? t(`chronicle.${id}`) : "???"}
+        <div class="pk-island">{t(`island.${d.island}`)}</div>
+        <div class="twists">
+          <span class="boon">+ {t(`daily.boon.${d.boon.id}`)}</span>
+          <span class="bane">− {t(`daily.bane.${d.bane.id}`)}</span>
+        </div>
+        <div class="end-sub">{v.dailyDoneToday ? t("daily.done", { best: v.meta.dailyBest }) : t("daily.reward")}</div>
+        <button class="primary" disabled={v.adBusy} onClick={() => go({ daily: true })} data-testid="daily-run">
+          {t("daily.play")}
+        </button>
+      </div>
+      <div class="island-grid">
+        {v.islands.map((i) => (
+          <div key={i.id} class={`island-card ${i.unlocked ? "" : "locked"} ${v.island === i.id ? "current" : ""}`}>
+            <div class="pk-head">
+              <span class="pk-name">{t(`island.${i.id}`)}</span>
+              <span class={`tag tag-${i.id}`}>{t(`island.${i.id}.tag`)}</span>
             </div>
+            <div class="pk-desc">{t(`island.${i.id}.desc`)}</div>
+            {i.finished ? <div class="pk-done">✓ {t("island.finished")}</div> : null}
+            {i.unlocked ? (
+              <button class={v.island === i.id ? "primary" : "secondary"} disabled={v.adBusy} onClick={() => go({ island: i.id })} data-testid={`island-${i.id}`}>
+                {t("timelines.play")}
+              </button>
+            ) : (
+              <div class="pk-lock">🔒 {t(`island.${i.id}.unlock`)}</div>
+            )}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function Achievements({ t, v }: { t: Translate; v: GameView }) {
+  const got = new Set(v.meta.achievements);
+  return (
+    <div class="ach-grid">
+      {ACHIEVEMENTS.map((a) => (
+        <div key={a.id} class={`ach ${got.has(a.id) ? "got" : ""}`}>
+          <div class="ach-name">
+            {got.has(a.id) ? "★" : "☆"} {t(`achievement.${a.id}`)}
+          </div>
+          <div class="ach-desc">{t(`achievement.${a.id}.desc`)}</div>
+          <div class="ach-reward">
+            +{a.chrono} <Icon name="chrono" size={13} />
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** The journal: new timelines (islands, the daily island), achievements and the Chronicle. */
+function Journal({ game, t, v }: Props & { v: GameView }) {
+  const [tab, setTab] = useState<JournalTab>(v.end ? "chronicle" : "timelines");
+  const found = new Set(v.meta.chronicle);
+  const tabs: { id: JournalTab; label: string }[] = [
+    { id: "timelines", label: t("journal.timelines") },
+    { id: "achievements", label: `${t("journal.achievements")} ${v.meta.achievements.length}/${ACHIEVEMENTS.length}` },
+    { id: "chronicle", label: `${t("chronicle.title")} ${found.size}/${CHRONICLE.length}` },
+  ];
+  return (
+    <div class="journal" data-testid="chronicle">
+      <div class="journal-card">
+        <div class="tabs" role="tablist">
+          {tabs.map((x) => (
+            <button key={x.id} role="tab" aria-selected={tab === x.id} class={`tab ${tab === x.id ? "on" : ""}`} onClick={() => setTab(x.id)} data-testid={`journal-${x.id}`}>
+              {x.label}
+            </button>
           ))}
         </div>
-        <button class="primary big" onClick={() => game.openChronicle(false)} data-testid="chronicle-close">
+        <div class="journal-body">
+          {tab === "timelines" ? <IslandPicker game={game} t={t} v={v} /> : null}
+          {tab === "achievements" ? (
+            <>
+              <p class="end-sub">{t("achievements.help")}</p>
+              <Achievements t={t} v={v} />
+            </>
+          ) : null}
+          {tab === "chronicle" ? (
+            <>
+              <p class="end-sub">{t("chronicle.help")}</p>
+              <div class="chronicle-grid">
+                {CHRONICLE.map((id) => (
+                  <div key={id} class={`entry ${found.has(id) ? "found" : ""}`}>
+                    {found.has(id) ? t(`chronicle.${id}`) : "???"}
+                  </div>
+                ))}
+              </div>
+            </>
+          ) : null}
+        </div>
+        <button class="primary" onClick={() => game.openChronicle(false)} data-testid="chronicle-close">
           {t("button.close")}
         </button>
       </div>
@@ -713,15 +819,32 @@ function EndScreen({ game, t, v }: Props & { v: GameView }) {
         {e.best ? <div class="best">{t("end.best")}</div> : null}
         <div class="chrono-earned">
           <Icon name="chrono" size={22} />
-          {t("end.chrono", { n: l.chrono })}
+          {t("end.chrono", { n: e.doubled ? l.chrono * 2 : l.chrono })}
+          {e.dailyBonus > 0 ? <span class="bonus">{t("end.dailyBonus", { n: e.dailyBonus, streak: v.meta.dailyStreak })}</span> : null}
         </div>
+        {!e.doubled && l.chrono > 0 ? (
+          <button class="ad-btn" disabled={v.adBusy} onClick={() => void game.adForChrono()} data-testid="ad-double">
+            <span class="ad-mark">▶</span> {t("ad.double", { n: l.chrono })}
+          </button>
+        ) : null}
+        {e.achieved.length > 0 ? (
+          <div class="achieved" data-testid="achieved">
+            {e.achieved.map((id) => (
+              <span key={id} class="ach-pill">
+                ★ {t(`achievement.${id}`)}
+              </span>
+            ))}
+          </div>
+        ) : null}
         <button class="link" onClick={() => game.openChronicle(true)} data-testid="end-chronicle">
           <Icon name="book" size={16} /> {t("end.chronicle", { n: e.discovered.length, found: v.meta.chronicle.length, total: CHRONICLE.length })}
         </button>
         <Shop game={game} t={t} v={v} />
-        <button class="primary big" onClick={() => game.newRun()} data-testid="new-run">
-          {t("end.newRun")}
+        <h3 class="end-next">{t("end.next")}</h3>
+        <button class="primary big" disabled={v.adBusy} onClick={() => void game.newRun()} data-testid="new-run">
+          {t("end.newRun", { island: t(`island.${v.island}`) })}
         </button>
+        <IslandPicker game={game} t={t} v={v} />
       </div>
     </div>
   );
@@ -762,7 +885,7 @@ export function App({ game, t }: Props) {
           <VillagerCard game={game} t={t} v={v} />
         </>
       )}
-      {v.chronicleOpen ? <Chronicle game={game} t={t} v={v} /> : null}
+      {v.chronicleOpen ? <Journal game={game} t={t} v={v} /> : null}
     </div>
   );
 }

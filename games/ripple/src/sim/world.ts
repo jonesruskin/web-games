@@ -540,7 +540,9 @@ function winter(island: Island, state: SimState): void {
     const counts = new Map<string, number>();
     for (const v of folk) counts.set(v.family, (counts.get(v.family) ?? 0) + 1);
     const families = [...counts.entries()].sort((a, b) => a[1] - b[1] || a[0].localeCompare(b[0]));
-    const leaving = families[0]?.[0];
+    // The last family never gives up: they hold on, hungry, so the island is never emptied by one
+    // early mistake (a beginner's slow start must not end the game in two minutes).
+    const leaving = families.length > 1 ? families[0]?.[0] : undefined;
     if (leaving) {
       for (const v of folk) if (v.family === leaving) sendAway(island, state, v);
       const key = String(year);
@@ -590,6 +592,28 @@ function assignJobs(island: Island, state: SimState): void {
     v.job = best.id;
     v.phase = "seek";
   }
+  // A building site nobody works on borrows the nearest worker from a finished building, so a
+  // village never stalls with everyone busy elsewhere (only when nobody at all is building).
+  const sites = state.buildings.filter((b) => !b.built && b.ruin === 0 && b.fire === 0);
+  const site = sites[0];
+  if (!site || sites.some((b) => b.workers.length > 0)) return;
+  let borrow: Villager | undefined;
+  let bestDist = Infinity;
+  for (const v of state.villagers) {
+    if (v.job < 0 || v.carry || v.phase === "leave") continue;
+    const job = buildingById(state, v.job);
+    if (!job?.built || job.kind === "dock") continue;
+    const d = grid.distance(v.at, site.tile);
+    if (d < bestDist) {
+      bestDist = d;
+      borrow = v;
+    }
+  }
+  if (!borrow) return;
+  release(state, borrow);
+  site.workers.push(borrow.id);
+  borrow.job = site.id;
+  borrow.phase = "seek";
 }
 
 function stepVillager(island: Island, state: SimState, v: Villager): void {
@@ -650,8 +674,8 @@ export function buildingStatus(island: Island, state: SimState, b: Building): Bu
   const E = BALANCE.economy;
   if (b.kind === "bakery" && !workingMillNear(island, state, b.tile, E.bakeryMillRange)) return "noMill";
   if (b.kind === "bakery" && state.resources.food < E.bakeIn) return "noInput";
-  if (b.kind === "workshop" && (state.resources.wood < E.toolWood || state.resources.stone < E.toolStone)) return "noInput";
-  if (b.kind === "workshop" && state.resources.tools >= storage(state)) return "full";
+  if (b.kind === "workshop" && state.resources.tools >= Math.min(E.toolCap, storage(state))) return "full";
+  if (b.kind === "workshop" && (state.resources.wood - E.toolWood < winterReserve(state, "wood") || state.resources.stone < E.toolStone)) return "noInput";
   if (b.kind === "market" && !saleable(state)) return "noSale";
   return "ok";
 }
@@ -740,13 +764,25 @@ function builder(island: Island, state: SimState, v: Villager, site: Building): 
 }
 
 /** The fullest raw resource, if the market may sell some of it. */
+/**
+ * What the village keeps back for a harsh winter: workshops, bakeries and markets never use it,
+ * so a busy economy can't burn the firewood or eat the bread people need to get through.
+ */
+export function winterReserve(state: SimState, resource: "wood" | "food"): number {
+  const E = BALANCE.economy;
+  const folk = state.villagers.filter((v) => v.phase !== "leave");
+  if (resource === "food") return folk.length * E.foodPerPerson * E.harshWinterFactor;
+  return new Set(folk.map((v) => v.home).filter((h) => h >= 0)).size * E.woodPerHouse * E.harshWinterFactor;
+}
+
 function saleable(state: SimState): Resource | null {
   const E = BALANCE.economy;
   const cap = storage(state);
   let best: Resource | null = null;
   for (const r of ["wood", "food", "stone"] as const) {
     const n = state.resources[r];
-    if (n >= E.sellAmount && n >= cap * E.sellShare && (!best || n > state.resources[best])) best = r;
+    const keep = r === "stone" ? 0 : winterReserve(state, r);
+    if (n - E.sellAmount >= keep && n >= cap * E.sellShare && (!best || n > state.resources[best])) best = r;
   }
   return best;
 }
@@ -768,7 +804,7 @@ function craft(island: Island, state: SimState, v: Villager, b: Building): void 
     if (b.kind === "bakery" && workingMillNear(island, state, b.tile, E.bakeryMillRange) && r.food >= E.bakeIn) {
       r.food -= E.bakeIn;
       ticks = E.bakeTicks;
-    } else if (b.kind === "workshop" && r.wood >= E.toolWood && r.stone >= E.toolStone && r.tools < storage(state)) {
+    } else if (b.kind === "workshop" && r.wood - E.toolWood >= winterReserve(state, "wood") && r.stone >= E.toolStone && r.tools < Math.min(E.toolCap, storage(state))) {
       r.wood -= E.toolWood;
       r.stone -= E.toolStone;
       ticks = E.toolTicks;

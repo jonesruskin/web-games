@@ -2,6 +2,20 @@
 
 Newest first.
 
+## R3 — retention: islands, the daily island, achievements, rewarded ads (2026-12-03)
+
+- Two new islands, Fernholm (gentle) and Cinder Key (harsh), with unlocks; letters now refer to an
+  island's nth disaster so they fit every island.
+- The daily island: one island, seed, boon and bane per day for everyone; streak bonus Chrono.
+- 16 achievements; the journal (Timelines, Achievements, Chronicle); an island picker on the end
+  screen.
+- Rewarded ads (a spare rewind when out of charges; double Chrono at the end) and a midgame ad
+  only between timelines, all through `AdsManager`.
+- Fixes: construction no longer stalls when every villager has a job; workshops and markets keep
+  a winter reserve and the workshop stops at 40 tools; R2 parts that shipped without CSS (villager
+  card, journal) are styled; unforeseen timeline marks are dots.
+- Save v4; R3 unit tests; a longer Playwright play-through; `balance --island`.
+
 ## R2 — depth: four eras, production chains, disasters with counterplay (2026-12-03)
 
 - Town and City eras (era requirements shown as a checklist); 9 new buildings in 4 build-menu tabs:

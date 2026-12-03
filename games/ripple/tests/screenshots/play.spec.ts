@@ -176,6 +176,9 @@ test.describe("play a timeline", () => {
     // The Chronicle lists what this player has discovered.
     await page.getByTestId("chronicle-btn").click();
     await expect(page.getByTestId("chronicle")).toBeVisible();
+    await expect(page.getByTestId("picker")).toBeVisible();
+    await page.screenshot({ path: join(OUTPUT, "play-journal-timelines.png") });
+    await page.getByTestId("journal-chronicle").click();
     await checkLayout(page, 1080, 607);
     await page.screenshot({ path: join(OUTPUT, "play-chronicle.png") });
     await page.getByTestId("chronicle-close").click();
@@ -185,11 +188,25 @@ test.describe("play a timeline", () => {
     await expect(page.getByTestId("end")).toBeVisible({ timeout: 60_000 });
     await checkLayout(page, 1080, 607);
     await page.screenshot({ path: join(OUTPUT, "play-end.png") });
+    // A rewarded ad (the mock plays a one-second pretend ad) doubles the run's Chrono, once.
+    const double = page.getByTestId("ad-double");
+    if (await double.count()) {
+      await double.click();
+      await expect(double).toBeHidden({ timeout: 10_000 });
+    }
     const buy = page.locator("[data-testid^=buy-]:not([disabled])").first();
     if (await buy.count()) await buy.click();
     await page.getByTestId("new-run").click();
     await expect(page.getByTestId("end")).toBeHidden();
     expect((await page.evaluate(() => window.__ripple!.state())).year).toBe(1900);
+
+    // A finished timeline opens Fernholm: retire, sail there (the scene is rebuilt for the new island).
+    await page.evaluate(() => window.__ripple?.skip(220));
+    await expect(page.getByTestId("end")).toBeVisible({ timeout: 60_000 });
+    await page.getByTestId("island-fernholm").click();
+    await page.waitForFunction(() => window.__ripple !== undefined && document.querySelector(".sight-label")?.textContent?.includes("Fernholm"), null, { timeout: 60_000 });
+    await page.waitForTimeout(SETTLE_MS);
+    await page.screenshot({ path: join(OUTPUT, "play-fernholm.png") });
     expect(errors).toEqual([]);
   });
 });

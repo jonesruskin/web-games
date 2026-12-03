@@ -1,4 +1,4 @@
-import { createTranslator } from "@studio/platform";
+import { AdsManager, createTranslator } from "@studio/platform";
 import { render } from "preact";
 import { Synth } from "./audio/synth";
 import { BALANCE } from "./content/balance";
@@ -34,6 +34,7 @@ declare global {
       villagers: () => number[];
       /** Test hook: put resources in store and set the era (to reach late content quickly). */
       grant: (res: Partial<Record<string, number>>, era?: number) => void;
+      place: (kind: string) => boolean;
     };
   }
 }
@@ -60,6 +61,26 @@ async function main(): Promise<void> {
     celebrate: () => platform.happytime(),
     setMuted: (m) => synth.setMuted(m || platform.settings.muteAudio),
     playing: (active) => (active ? platform.gameplayStart() : platform.gameplayStop()),
+    rewarded: () => ads.showRewarded(),
+    midgame: async () => {
+      await ads.showMidgame();
+    },
+    reload: () => {
+      // The scene is built per island: tear it down and build the new island in place.
+      saves.save(game.saveData());
+      scene?.dispose();
+      scene = makeScene();
+    },
+    now: () => new Date(),
+  });
+  const ads = new AdsManager({
+    platform,
+    minGapMs: BALANCE.platform.adGapSeconds * MS_PER_SECOND,
+    noUnaskedAdsBeforeMs: BALANCE.platform.noMidgameBeforeSeconds * MS_PER_SECOND,
+    pauseGame: () => game.setAdPaused(true),
+    resumeGame: () => game.setAdPaused(false),
+    muteAudio: () => synth.setMuted(true),
+    unmuteAudio: () => synth.setMuted(game.meta.muted || platform.settings.muteAudio),
   });
 
   const uiRoot = document.getElementById("ui");
@@ -73,17 +94,23 @@ async function main(): Promise<void> {
   window.addEventListener("keydown", unlock, { capture: true });
   document.addEventListener("visibilitychange", () => (document.hidden ? synth.suspend() : synth.resume()));
 
-  try {
-    scene = IslandScene.create(sceneHost, game.island, {
-      onTileTap: (tile, x, y) => game.tapTile(tile, x, y),
-      onVillagerTap: (id) => game.selectVillager(id),
-      onBackgroundTap: () => game.closeMenu(),
-    });
-    scene.setInsets(TOP_INSET, BOTTOM_INSET);
-    if (params.has("hq")) scene.adaptive = false;
-  } catch (error) {
-    console.warn("[render] WebGL failed to start; continuing without the scene", error);
+  function makeScene(): IslandScene | null {
+    if (!sceneHost) return null;
+    try {
+      const made = IslandScene.create(sceneHost, game.island, {
+        onTileTap: (tile, x, y) => game.tapTile(tile, x, y),
+        onVillagerTap: (id) => game.selectVillager(id),
+        onBackgroundTap: () => game.closeMenu(),
+      });
+      made.setInsets(TOP_INSET, BOTTOM_INSET);
+      if (params.has("hq")) made.adaptive = false;
+      return made;
+    } catch (error) {
+      console.warn("[render] WebGL failed to start; continuing without the scene", error);
+      return null;
+    }
   }
+  scene = makeScene();
 
   window.__ripple = {
     platform: platform.kind,
@@ -108,6 +135,7 @@ async function main(): Promise<void> {
     villagerPoint: (id) => (scene ? scene.villagerScreenPoint(id) : null),
     villagers: () => game.sim.state.villagers.map((v) => v.id),
     grant: (res, era) => game.grant(res, era),
+    place: (kind) => game.placeSuggested(kind),
   };
 
   saves.startAutosave({ intervalMs: AUTOSAVE_INTERVAL_MS, getData: () => game.saveData(), document, window });

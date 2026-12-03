@@ -268,7 +268,23 @@ export class IslandScene {
     this.build();
     this.bindPointer();
     this.resize();
-    new ResizeObserver(() => this.resize()).observe(host);
+    this.resizer.observe(host);
+  }
+
+  private readonly resizer = new ResizeObserver(() => this.resize());
+  private onKey: ((e: KeyboardEvent) => void) | null = null;
+
+  /** Tear the scene down (switching islands builds a new one in the same host). */
+  dispose(): void {
+    this.resizer.disconnect();
+    if (this.onKey) window.removeEventListener("keydown", this.onKey);
+    this.scene.traverse((o) => {
+      const m = o as { geometry?: { dispose(): void } };
+      m.geometry?.dispose();
+    });
+    this.renderer.dispose();
+    this.renderer.forceContextLoss();
+    this.renderer.domElement.remove();
   }
 
   static create(host: HTMLElement, island: Island, callbacks: SceneCallbacks): IslandScene {
@@ -665,7 +681,7 @@ export class IslandScene {
       }
     };
     el.addEventListener("contextmenu", (e) => e.preventDefault());
-    window.addEventListener("keydown", (e) => {
+    this.onKey = (e: KeyboardEvent) => {
       const k = KEY_PAN / PAN_SPEED / (this.zoom * 60);
       if (e.key === "ArrowLeft" || e.key === "a") this.panBy(k, 0);
       else if (e.key === "ArrowRight" || e.key === "d") this.panBy(-k, 0);
@@ -673,7 +689,8 @@ export class IslandScene {
       else if (e.key === "ArrowDown" || e.key === "s") this.panBy(0, -k);
       else if (e.key === "+" || e.key === "=") this.goal.zoom = clamp(this.goal.zoom * 0.85, ZOOM_MIN, ZOOM_MAX);
       else if (e.key === "-") this.goal.zoom = clamp(this.goal.zoom / 0.85, ZOOM_MIN, ZOOM_MAX);
-    });
+    };
+    window.addEventListener("keydown", this.onKey);
     el.addEventListener("pointerup", (e) => end(e, false));
     el.addEventListener("pointercancel", (e) => end(e, true));
     el.addEventListener(

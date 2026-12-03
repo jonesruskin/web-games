@@ -1,5 +1,5 @@
 /**
- * Ripple balancing harness: `pnpm --filter ripple balance [--players N] [--seed S]`.
+ * Ripple balancing harness: `pnpm --filter ripple balance [--players N] [--seed S] [--island ID]`.
  * Plays whole runs of the real simulation with three bot styles and prints pacing against the
  * GDD targets, plus an HTML report in tools/balance/out/.
  */
@@ -18,9 +18,10 @@ function arg(name: string, fallback: string): string {
 const players = Number(arg("players", "60"));
 const seed = arg("seed", "ripple-r1");
 const started = Date.now();
-const results = runSerial(makeJobs(players, BOT_STYLES, seed), {}, (job) => playOne(job.seed, job.style as BotStyle));
+const islandId = arg("island", "thimble");
+const results = runSerial(makeJobs(players, BOT_STYLES, seed), {}, (job) => playOne(job.seed, job.style as BotStyle, islandId));
 const report = summarize(results, {
-  title: "Ripple R2 pacing",
+  title: `Ripple pacing: ${islandId}`,
   unit: "min at 1×",
   ticksToUnit: ticksToMinutes,
   milestones: MILESTONES,

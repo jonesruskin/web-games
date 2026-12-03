@@ -1,8 +1,10 @@
+import { ACHIEVEMENTS } from "../../src/content/achievements";
+import { BANES, BOONS } from "../../src/content/daily";
 import { describe, expect, it } from "vitest";
 import { BUILD_MENU, BUILD_TABS, BUILDINGS } from "../../src/content/buildings";
 import { CHRONICLE } from "../../src/content/chronicle";
 import { NAMES } from "../../src/ui/game";
-import { ISLANDS } from "../../src/content/islands";
+import { ISLAND_ORDER, ISLANDS } from "../../src/content/islands";
 import en from "../../src/content/locale/en.json";
 import { QUESTS } from "../../src/content/quests";
 import { UPGRADES } from "../../src/content/upgrades";
@@ -35,6 +37,11 @@ describe("content", () => {
     for (const def of Object.values(ISLANDS)) for (const f of def.families) need.push(`family.${f}`);
     for (const s of ["ok", "building", "ruin", "burning", "blight", "noTrees", "noRoom", "noWorkers", "full", "noMill", "noInput", "noSale"]) need.push(`status.${s}`, `badge.${s}`);
     for (const p of ["era", "site", "occupied", "cost", "limit"]) need.push(`problem.${p}`);
+    for (const id of ISLAND_ORDER) need.push(`island.${id}`, `island.${id}.tag`, `island.${id}.desc`);
+    need.push("island.fernholm.unlock", "island.cinder.unlock");
+    for (const a of ACHIEVEMENTS) need.push(`achievement.${a.id}`, `achievement.${a.id}.desc`);
+    for (const b of BOONS) need.push(`daily.boon.${b.id}`);
+    for (const b of BANES) need.push(`daily.bane.${b.id}`);
     const missing = need.filter((k) => strings[k] === undefined);
     expect(missing).toEqual([]);
   });
@@ -50,9 +57,10 @@ describe("content", () => {
       ids.add(q.id);
       if (q.goal.kind === "build") expect(BUILDINGS[q.goal.building]).toBeDefined();
       if (q.goal.kind === "safe") {
-        const def = ISLANDS.thimble;
-        const years = { flood: def?.floodYears, storm: def?.stormYears, fire: def?.fireYears, blight: def?.blightYears }[q.goal.disaster];
-        expect(years, q.id).toContain(q.goal.year);
+        for (const def of Object.values(ISLANDS)) {
+          const years = { flood: def.floodYears, storm: def.stormYears, fire: def.fireYears, blight: def.blightYears }[q.goal.disaster];
+          expect(years[q.goal.nth], `${q.id} on ${def.id}`).toBeDefined();
+        }
       }
     }
   });
