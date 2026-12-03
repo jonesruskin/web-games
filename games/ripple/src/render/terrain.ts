@@ -30,6 +30,9 @@ interface Paint {
   dirt: number;
 }
 
+/** cos 30°: a hexagon's apothem over its radius. */
+const HEX_APOTHEM = Math.sqrt(3) / 2;
+
 /** The sculpted island ground, painted with photo textures and a live overlay. */
 export class TerrainMesh {
   readonly mesh: Mesh;
@@ -165,7 +168,7 @@ export class TerrainMesh {
       const p = paints[i];
       if (!p) continue;
       const { x, z } = tileCenter(grid, i);
-      if (p.farm > 0) this.disk(x, z, 0.98, 0, p.farm, 0.25);
+      if (p.farm > 0) this.disk(x, z, 0.98, 0, p.farm, 0.12, true);
       if (p.forest > 0) this.disk(x, z, 1.05, 1, p.forest, 0.5);
       if (p.dirt > 0) this.disk(x, z, 0.62, 2, p.dirt, 0.5);
       const g = glow?.[i] ?? 0;
@@ -208,13 +211,16 @@ export class TerrainMesh {
   }
 
   /** Soft disk into one channel (max blend). `soft` is the fraction of the radius that fades. */
-  private disk(x: number, z: number, r: number, ch: number, v: number, soft: number): void {
+  private disk(x: number, z: number, r: number, ch: number, v: number, soft: number, hex = false): void {
     const [cx, cz] = this.texel(x, z);
     const rt = r * TEXELS_PER_UNIT;
     const inner = rt * (1 - soft);
     for (let tz = Math.max(0, Math.floor(cz - rt)); tz <= Math.min(this.oh - 1, Math.ceil(cz + rt)); tz++) {
       for (let tx = Math.max(0, Math.floor(cx - rt)); tx <= Math.min(this.ow - 1, Math.ceil(cx + rt)); tx++) {
-        const d = Math.hypot(tx - cx, tz - cz);
+        // A hexagon follows the tile, so neighbouring fields join into one patchwork.
+        const dx = tx - cx;
+        const dz = tz - cz;
+        const d = hex ? Math.max(Math.abs(dx), Math.abs(dx * 0.5 + dz * HEX_APOTHEM), Math.abs(dx * 0.5 - dz * HEX_APOTHEM)) / HEX_APOTHEM : Math.hypot(dx, dz);
         if (d > rt) continue;
         const k = d <= inner ? 1 : 1 - (d - inner) / (rt - inner);
         const idx = (tz * this.ow + tx) * 4 + ch;

@@ -85,8 +85,14 @@ describe("history", () => {
   });
 
   it("computes a whole century within its budget (scrubbing must feel instant)", () => {
-    const t0 = performance.now();
-    for (let k = 0; k < 5; k++) computeHistory(island, [{ verb: "plant", year: 1900 + k, tile: 49 }]);
-    expect((performance.now() - t0) / 5).toBeLessThan(40);
+    // Warm up the JIT, then take the fastest run: shared CI runners are noisy.
+    for (let k = 0; k < 3; k++) computeHistory(island);
+    let best = Infinity;
+    for (let k = 0; k < 8; k++) {
+      const t0 = performance.now();
+      computeHistory(island, [{ verb: "plant", year: 1900 + k, tile: 49 }]);
+      best = Math.min(best, performance.now() - t0);
+    }
+    expect(best).toBeLessThan(20);
   });
 });
