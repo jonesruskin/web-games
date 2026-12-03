@@ -20,8 +20,23 @@ export function loadTextures(renderer: WebGLRenderer, base = "./textures/"): Tex
   const manager = new LoadingManager(() => resolve(), undefined, (url) => console.warn(`[render] texture failed: ${url}`));
   const loader = new TextureLoader(manager);
   const aniso = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+  const fallback = new TextureLoader();
   const load = (file: string, color: boolean) => {
-    const t = loader.load(base + file);
+    const url = base + file;
+    // Some hosts (sandboxed previews) refuse images by URL but allow blob: images: retry that way.
+    const t = loader.load(url, undefined, undefined, () => {
+      fetch(url)
+        .then((r) => (r.ok ? r.blob() : Promise.reject(new Error(String(r.status)))))
+        .then((blob) => {
+          const blobUrl = URL.createObjectURL(blob);
+          fallback.load(blobUrl, (loaded) => {
+            t.image = loaded.image;
+            t.needsUpdate = true;
+            URL.revokeObjectURL(blobUrl);
+          });
+        })
+        .catch((error: unknown) => console.warn(`[render] texture fallback failed: ${url}`, error));
+    });
     t.wrapS = RepeatWrapping;
     t.wrapT = RepeatWrapping;
     t.anisotropy = aniso;
