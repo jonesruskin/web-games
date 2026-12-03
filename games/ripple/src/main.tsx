@@ -1,5 +1,6 @@
 import { createTranslator } from "@studio/platform";
 import { render } from "preact";
+import { Synth } from "./audio/synth";
 import { BALANCE } from "./content/balance";
 import { AUTOSAVE_INTERVAL_MS, boot } from "./platform/boot";
 import { emptySave, type RippleSave } from "./platform/save-schema";
@@ -9,21 +10,25 @@ import { Game } from "./ui/game";
 import "./ui/styles.css";
 
 const MS_PER_SECOND = 1000;
-/** HUD space the island is framed around (CSS pixels): the dial bar at the bottom. */
-const BOTTOM_INSET = 90;
-const TOP_INSET = 0;
-/** Gap kept between the letter card and the island. */
-const CARD_GAP = 8;
+/** Space kept for the HUD when framing the island (CSS pixels). */
+const TOP_INSET = 66;
+const BOTTOM_INSET = 70;
+const PANEL_GAP = 8;
 
 declare global {
   interface Window {
-    /** Read-only hooks for automated tests and debugging. */
+    /** Hooks for automated tests and debugging. */
     __ripple?: {
       platform: string;
       locale: string;
       renderer: string;
-      view: () => { index: number; id: string; year: number; mode: string; nudges: readonly unknown[]; complete: boolean };
+      state: () => { year: number; tick: number; people: number; era: number; charges: number; ended: string | null; buildings: { kind: string; tile: number; built: boolean }[] };
       tilePoint: (tile: number) => { x: number; y: number } | null;
+      suggest: (kind: string) => number;
+      /** Run the sim fast (tests): advance `years` without rendering. */
+      skip: (years: number) => void;
+      /** Tiles glowing with a flood warning. */
+      glowTiles: () => number;
     };
   }
 }
@@ -38,20 +43,18 @@ async function main(): Promise<void> {
   if (params.has("reset")) saves.clear();
   const loaded = saves.load();
   const save: RippleSave = loaded.status === "loaded" ? loaded.data : emptySave();
-  const letterParam = Number(params.get("letter"));
-  const start = Number.isInteger(letterParam) && letterParam > 0 ? letterParam - 1 : save.current;
 
-  const game = new Game(start, save.letters, {
-    onComplete: (id, nudges, stars) => {
-      const prev = save.letters[id];
-      if (!prev || stars > prev.stars || (stars === prev.stars && nudges < prev.nudges)) save.letters[id] = { nudges, stars };
-      saves.save(save);
-      platform.happytime();
-    },
-    onLetterChange: (index) => {
-      save.current = index;
-      saves.save(save);
-    },
+  const synth = new Synth(save.meta.muted || platform.settings.muteAudio);
+  platform.onSettingsChange((s) => synth.setMuted(s.muteAudio || game.meta.muted));
+  let scene: IslandScene | null = null;
+
+  const game = new Game(save, {
+    tilePoint: (tile) => (scene ? scene.tileScreenPoint(tile) : null),
+    play: (sound, volume) => synth.play(sound, volume),
+    save: (data) => saves.save(data),
+    celebrate: () => platform.happytime(),
+    setMuted: (m) => synth.setMuted(m || platform.settings.muteAudio),
+    playing: (active) => (active ? platform.gameplayStart() : platform.gameplayStop()),
   });
 
   const uiRoot = document.getElementById("ui");
@@ -59,52 +62,71 @@ async function main(): Promise<void> {
   if (!uiRoot || !sceneHost) throw new Error("index.html is missing #ui or #scene");
   render(<App game={game} t={t} />, uiRoot);
 
-  // If WebGL is unavailable the HUD still runs without the scene.
-  let scene: IslandScene | null = null;
+  // Browsers allow sound only after a gesture: start it on the first tap or key.
+  const unlock = () => synth.unlock();
+  window.addEventListener("pointerdown", unlock, { capture: true });
+  window.addEventListener("keydown", unlock, { capture: true });
+  document.addEventListener("visibilitychange", () => (document.hidden ? synth.suspend() : synth.resume()));
+
   try {
-    scene = IslandScene.create(sceneHost, game.view.value.island, {
+    scene = IslandScene.create(sceneHost, game.island, {
       onTileTap: (tile, x, y) => game.tapTile(tile, x, y),
       onBackgroundTap: () => game.closeMenu(),
     });
     scene.setInsets(TOP_INSET, BOTTOM_INSET);
-    if (new URLSearchParams(location.search).has("hq")) scene.adaptive = false;
+    if (params.has("hq")) scene.adaptive = false;
   } catch (error) {
     console.warn("[render] WebGL failed to start; continuing without the scene", error);
   }
-  let shownIsland = game.view.value.island;
 
   window.__ripple = {
     platform: platform.kind,
     locale: locale.code,
     renderer: scene ? "three" : "none",
-    view: () => {
-      const v = game.view.value;
-      return { index: v.index, id: v.def.id, year: v.year, mode: v.mode.kind, nudges: v.nudges, complete: v.result.complete };
+    state: () => {
+      const s = game.sim.state;
+      return {
+        year: game.sim.year,
+        tick: s.tick,
+        people: s.villagers.filter((v) => v.phase !== "leave").length,
+        era: s.era,
+        charges: game.sim.charges,
+        ended: s.ended,
+        buildings: s.buildings.map((b) => ({ kind: b.kind, tile: b.tile, built: b.built })),
+      };
     },
     tilePoint: (tile) => (scene ? scene.tileScreenPoint(tile) : null),
+    suggest: (kind) => game.suggest(kind),
+    skip: (years) => game.skip(years),
+    glowTiles: () => Array.from(game.floodGlow() ?? []).filter((g) => g > 0).length,
   };
 
-  saves.startAutosave({ intervalMs: AUTOSAVE_INTERVAL_MS, getData: () => save, document, window });
+  saves.startAutosave({ intervalMs: AUTOSAVE_INTERVAL_MS, getData: () => game.saveData(), document, window });
 
   platform.loadingStop();
   platform.gameplayStart();
 
   let last = performance.now();
   const frame = (now: number) => {
-    const dt = Math.min((now - last) / MS_PER_SECOND, BALANCE.reveal.maxFrameSeconds);
+    const dt = Math.min((now - last) / MS_PER_SECOND, BALANCE.time.maxFrameSeconds);
     last = now;
     game.tick(dt);
-    const v = game.view.value;
     if (scene) {
-      if (v.island !== shownIsland) {
-        scene.setIsland(v.island);
-        shownIsland = v.island;
-      }
-      // Frame the island beside the letter card, so no tile hides (or is untappable) under it.
-      const card = uiRoot.querySelector(".card");
-      if (card) scene.setInsets(TOP_INSET, BOTTOM_INSET, Math.round(card.getBoundingClientRect().right + CARD_GAP));
-      const selected = v.mode.kind === "menu" || v.mode.kind === "target" ? v.mode.tile : -1;
-      scene.frame(dt, { history: v.shown, baseline: v.baseline, year: v.year, targets: game.targets, selected, nudges: v.nudges, wave: v.wave });
+      // Frame the island beside the letters panel, so nothing hides under it.
+      const panel = uiRoot.querySelector(".letters");
+      const left = panel && window.innerWidth > window.innerHeight ? Math.round(panel.getBoundingClientRect().right + PANEL_GAP) : 0;
+      scene.setInsets(TOP_INSET, BOTTOM_INSET, left);
+      sceneHost.classList.toggle("rewinding", game.view.value.rewinding);
+      const v = game.view.value;
+      scene.frame(dt, {
+        island: game.island,
+        state: game.sim.state,
+        echoes: game.sim.echoes,
+        alpha: game.alpha,
+        selected: v.menu ? v.menu.tile : -1,
+        hint: v.hint ? v.hint.tile : -1,
+        glow: game.floodGlow(),
+      });
     }
     requestAnimationFrame(frame);
   };

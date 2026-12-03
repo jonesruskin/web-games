@@ -24,3 +24,4 @@ games/*/tests/screenshots/output/
 .env.*
 !.env.example
 dist-preview/
+games/*/tools/balance/out/

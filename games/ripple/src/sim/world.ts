@@ -1,468 +1,686 @@
 import { BALANCE } from "../content/balance";
-import { createGrid, type HexGrid } from "./hex";
-import { Channel, noise } from "./noise";
+import { BUILDINGS } from "../content/buildings";
+import { searchPath, treeGround, type Island } from "./island";
 import {
-  Building,
-  FLOODABLE,
-  Terrain,
-  type Arrival,
-  type HistoryEvent,
-  type Household,
-  type IslandDef,
-  type Nudge,
-} from "./types";
+  addBuilding,
+  newVillager,
+  people,
+  slotIndex,
+  yearOf,
+  type Random,
+  type SimState,
+} from "./state";
+import { TreeState, type Building, type Resource, type Villager } from "./types";
 
-const NO_OWNER = -1;
-const NOT_RIVER = -1;
+const TPY = BALANCE.time.ticksPerYear;
+const SLOTS = BALANCE.trees.slots;
+/** Villager goal markers for builders: fetch a load from a store, or work on the site. */
+const GOAL_FETCH = -2;
+const GOAL_WORK = -3;
+/** Waiting steps before an idle worker looks for work again. */
+const RETRY_TICKS = BALANCE.villagers.haulTicks * BALANCE.villagers.haulTicks;
 
-/** A parsed island: the fixed facts every history of it shares. */
-export interface Island {
-  readonly def: IslandDef;
-  readonly grid: HexGrid;
-  readonly dock: number;
-  /** River tiles from source to sea. */
-  readonly river: readonly number[];
-  /** Position of each tile along the river, or -1. */
-  readonly riverIndex: Int16Array;
-  readonly floodYears: ReadonlySet<number>;
-  readonly arrivalsByYear: ReadonlyMap<number, readonly Arrival[]>;
-  /** Starting state (copied for every history). */
-  readonly initial: Readonly<TileArrays>;
+// ---------------------------------------------------------------------------------------------
+// Lookups
+
+export function buildingById(state: SimState, id: number): Building | undefined {
+  return state.buildings.find((b) => b.id === id);
 }
 
-/** Everything about the tiles, as flat arrays indexed by tile. */
-export interface TileArrays {
-  terrain: Uint8Array;
-  forestAge: Uint8Array;
-  building: Uint8Array;
-  /** Household id living in a house tile, or -1. */
-  owner: Int16Array;
-  boulder: Uint8Array;
-  dam: Uint8Array;
-  /** Years in a row beavers have liked this river tile. */
-  beaver: Uint8Array;
-  /** Years left before a ruin becomes meadow. */
-  ruin: Uint8Array;
+export function buildingAt(state: SimState, tile: number): Building | undefined {
+  const id = state.tileBuilding[tile] ?? -1;
+  return id < 0 ? undefined : buildingById(state, id);
 }
 
-/** A read-only view of the tiles, enough to check whether a nudge can be placed. */
-export interface TileView {
-  readonly terrain: ArrayLike<number>;
-  readonly building: ArrayLike<number>;
-  readonly boulder: ArrayLike<number>;
-  readonly dam: ArrayLike<number>;
+function active(b: Building): boolean {
+  return b.built && b.ruin === 0;
 }
 
-export interface WorldState extends TileArrays {
-  households: Household[];
+function isStore(b: Building | undefined): boolean {
+  return !!b && active(b) && (b.kind === "dock" || b.kind === "storehouse");
 }
 
-const MAP_CHARS: Readonly<Record<string, { terrain: Terrain; building?: Building; boulder?: boolean; source?: boolean }>> = {
-  "~": { terrain: Terrain.Sea },
-  ".": { terrain: Terrain.Meadow },
-  f: { terrain: Terrain.Forest },
-  k: { terrain: Terrain.Rock },
-  s: { terrain: Terrain.Sand },
-  r: { terrain: Terrain.River },
-  R: { terrain: Terrain.River, source: true },
-  D: { terrain: Terrain.Sand, building: Building.Dock },
-  o: { terrain: Terrain.Meadow, boulder: true },
-};
+export function storage(state: SimState): number {
+  const stores = state.buildings.filter((b) => active(b) && b.kind === "storehouse").length;
+  return BALANCE.economy.dockStorage + stores * BALANCE.economy.storehouseStorage;
+}
 
-/** Parse island content into an Island. Throws on malformed maps (caught by content tests). */
-export function parseIsland(def: IslandDef): Island {
-  const rows = def.map.map((line) => line.trim().split(/\s+/));
-  const height = rows.length;
-  const width = rows[0]?.length ?? 0;
-  if (width === 0 || rows.some((r) => r.length !== width)) throw new Error(`Island ${def.id}: rows differ in width`);
-  const grid = createGrid(width, height);
-  const initial: TileArrays = emptyArrays(grid.size);
-  let dock = -1;
-  let source = -1;
-  rows.forEach((cells, r) => {
-    cells.forEach((ch, c) => {
-      const i = r * width + c;
-      const spec = MAP_CHARS[ch];
-      if (!spec) throw new Error(`Island ${def.id}: unknown map character "${ch}" at ${c},${r}`);
-      initial.terrain[i] = spec.terrain;
-      if (spec.terrain === Terrain.Forest) initial.forestAge[i] = BALANCE.forest.startAge;
-      if (spec.building !== undefined) initial.building[i] = spec.building;
-      if (spec.boulder) initial.boulder[i] = 1;
-      if (spec.building === Building.Dock) {
-        if (dock >= 0) throw new Error(`Island ${def.id}: more than one dock`);
-        dock = i;
-      }
-      if (spec.source) {
-        if (source >= 0) throw new Error(`Island ${def.id}: more than one river source`);
-        source = i;
-      }
-    });
-  });
-  if (dock < 0) throw new Error(`Island ${def.id}: no dock`);
+function matureTree(state: SimState, k: number): boolean {
+  return state.treeState[k] === TreeState.Alive && (state.treeAge[k] ?? 0) >= BALANCE.trees.matureYears * TPY;
+}
 
-  // Walk the river from its source: each tile must have exactly one unvisited river neighbour.
-  const river: number[] = [];
-  const riverIndex = new Int16Array(grid.size).fill(NOT_RIVER);
-  if (source >= 0) {
-    let at = source;
-    for (;;) {
-      riverIndex[at] = river.length;
-      river.push(at);
-      const next = (grid.neighbors[at] ?? []).filter((n) => initial.terrain[n] === Terrain.River && riverIndex[n] === NOT_RIVER);
-      if (next.length > 1) throw new Error(`Island ${def.id}: the river forks at tile ${at}`);
-      const n = next[0];
-      if (n === undefined) break;
-      at = n;
-    }
-    const riverTiles = initial.terrain.reduce((sum, t) => sum + (t === Terrain.River ? 1 : 0), 0);
-    if (riverTiles !== river.length) throw new Error(`Island ${def.id}: river tiles not connected to the source`);
+function freeTreeSlot(island: Island, state: SimState, tile: number): number {
+  if (!treeGround(island, tile) || (state.tileBuilding[tile] ?? -1) >= 0) return -1;
+  for (let s = 0; s < SLOTS; s++) {
+    const k = slotIndex(tile, s);
+    if (state.treeState[k] === TreeState.None && state.treeClaim[k] === -1) return s;
   }
+  return -1;
+}
 
-  const arrivalsByYear = new Map<number, Arrival[]>();
-  for (const a of def.arrivals) {
-    const list = arrivalsByYear.get(a.year) ?? [];
-    list.push(a);
-    arrivalsByYear.set(a.year, list);
+function fellableSlot(state: SimState, tile: number): number {
+  for (let s = 0; s < SLOTS; s++) {
+    const k = slotIndex(tile, s);
+    if (matureTree(state, k) && state.treeClaim[k] === -1) return s;
   }
-  return { def, grid, dock, river, riverIndex, floodYears: new Set(def.floodYears), arrivalsByYear, initial };
+  return -1;
 }
 
-function emptyArrays(size: number): TileArrays {
-  return {
-    terrain: new Uint8Array(size),
-    forestAge: new Uint8Array(size),
-    building: new Uint8Array(size),
-    owner: new Int16Array(size).fill(NO_OWNER),
-    boulder: new Uint8Array(size),
-    dam: new Uint8Array(size),
-    beaver: new Uint8Array(size),
-    ruin: new Uint8Array(size),
-  };
+export function houseRoom(state: SimState, b: Building): number {
+  if (b.kind !== "house" || !active(b)) return 0;
+  const living = state.villagers.filter((v) => v.home === b.id && v.phase !== "leave").length;
+  return BUILDINGS.house.residents - living;
 }
 
-export function createWorld(island: Island): WorldState {
-  const s = island.initial;
-  return {
-    terrain: s.terrain.slice(),
-    forestAge: s.forestAge.slice(),
-    building: s.building.slice(),
-    owner: s.owner.slice(),
-    boulder: s.boulder.slice(),
-    dam: s.dam.slice(),
-    beaver: s.beaver.slice(),
-    ruin: s.ruin.slice(),
-    households: [],
-  };
+function workingMillNear(island: Island, state: SimState, tile: number): boolean {
+  return state.buildings.some(
+    (b) =>
+      b.kind === "mill" &&
+      active(b) &&
+      island.grid.distance(b.tile, tile) <= BALANCE.economy.millRange &&
+      state.villagers.some((v) => v.job === b.id && v.phase === "act"),
+  );
 }
 
-// ---------------------------------------------------------------------------
-// Nudges
+// ---------------------------------------------------------------------------------------------
+// Changing buildings and people
 
-/** Can a seed be planted here? Open meadow or sand only. */
-export function canPlant(view: TileView, tile: number): boolean {
-  const t = view.terrain[tile];
-  return (t === Terrain.Meadow || t === Terrain.Sand) && view.building[tile] === Building.None && view.boulder[tile] === 0;
-}
-
-/** Can a boulder roll onto this tile? Open meadow, sand, or an undammed river (making a dam). */
-export function canReceiveBoulder(view: TileView, tile: number): boolean {
-  const t = view.terrain[tile];
-  if (view.building[tile] !== Building.None || view.boulder[tile] !== 0) return false;
-  if (t === Terrain.River) return view.dam[tile] === 0;
-  return t === Terrain.Meadow || t === Terrain.Sand;
-}
-
-export function canNudge(island: Island, view: TileView, nudge: Nudge): boolean {
-  if (nudge.verb === "plant") return canPlant(view, nudge.tile);
-  if (view.boulder[nudge.tile] !== 1) return false;
-  if (!(island.grid.neighbors[nudge.tile] ?? []).includes(nudge.to)) return false;
-  return canReceiveBoulder(view, nudge.to);
-}
-
-/** Apply one nudge to the world. Returns false (and changes nothing) if it no longer fits. */
-export function applyNudge(island: Island, w: WorldState, nudge: Nudge, events: HistoryEvent[]): boolean {
-  if (!canNudge(island, w, nudge)) {
-    events.push({ year: nudge.year, kind: "fizzle", tile: nudge.tile });
-    return false;
+function release(state: SimState, v: Villager): void {
+  if (v.goalSlot >= 0 && v.goalTile >= 0) {
+    const k = slotIndex(v.goalTile, v.goalSlot);
+    if (state.treeClaim[k] === v.id) state.treeClaim[k] = -1;
   }
-  if (nudge.verb === "plant") {
-    w.terrain[nudge.tile] = Terrain.Forest;
-    w.forestAge[nudge.tile] = 0;
-    events.push({ year: nudge.year, kind: "plant", tile: nudge.tile });
-    return true;
-  }
-  w.boulder[nudge.tile] = 0;
-  events.push({ year: nudge.year, kind: "move", tile: nudge.to });
-  if (w.terrain[nudge.to] === Terrain.River) buildDam(island, w, nudge.to, nudge.year, events);
-  else w.boulder[nudge.to] = 1;
+  const job = buildingById(state, v.job);
+  if (job) job.workers = job.workers.filter((id) => id !== v.id);
+  v.job = -1;
+  v.phase = "idle";
+  v.goalTile = -1;
+  v.goalSlot = -1;
+  v.carry = null;
+  v.carryAmount = 0;
+  v.timer = 0;
+}
+
+function walkTo(v: Villager, path: number[] | null): boolean {
+  if (!path) return false;
+  v.path = path;
+  v.next = path[0] ?? v.at;
+  v.t = 0;
   return true;
 }
 
-function buildDam(island: Island, w: WorldState, tile: number, year: number, events: HistoryEvent[]): void {
-  w.dam[tile] = 1;
-  events.push({ year, kind: "dam", tile });
-  // The water backs up: open meadow beside the river just upstream becomes a pond.
-  const upstream = island.river[(island.riverIndex[tile] ?? 0) - 1];
-  if (upstream === undefined) return;
-  for (const n of island.grid.neighbors[upstream] ?? []) {
-    if (w.terrain[n] === Terrain.Meadow && w.building[n] === Building.None && w.boulder[n] === 0) w.terrain[n] = Terrain.Pond;
+/** Turn a building into a ruin: workers stop, residents lose their home. */
+export function ruin(state: SimState, b: Building): void {
+  b.ruin = BALANCE.floods.ruinYears;
+  b.growth = 0;
+  for (const v of state.villagers) {
+    if (v.job === b.id) release(state, v);
+    if (v.home === b.id) v.home = -1;
+  }
+  b.workers = [];
+}
+
+export function removeBuilding(state: SimState, b: Building): void {
+  for (const v of state.villagers) {
+    if (v.job === b.id) release(state, v);
+    if (v.home === b.id) v.home = -1;
+  }
+  state.buildings = state.buildings.filter((x) => x.id !== b.id);
+  if (state.tileBuilding[b.tile] === b.id) state.tileBuilding[b.tile] = -1;
+}
+
+/** Fell every tree on a tile (a site being cleared). Returns the wood it gives. */
+export function clearTrees(state: SimState, tile: number): number {
+  let wood = 0;
+  for (let s = 0; s < SLOTS; s++) {
+    const k = slotIndex(tile, s);
+    if (state.treeState[k] === TreeState.Alive) {
+      if (matureTree(state, k)) wood += BALANCE.trees.logWood;
+      state.treeState[k] = TreeState.Falling;
+      state.treeTimer[k] = BALANCE.trees.fallTicks;
+    }
+    state.treeClaim[k] = -1;
+  }
+  return wood;
+}
+
+function complete(state: SimState, b: Building): void {
+  b.built = true;
+  b.hauls = 0;
+  b.work = 0;
+  for (const v of state.villagers) if (v.job === b.id) release(state, v);
+  b.workers = [];
+  for (let s = 0; s < SLOTS; s++) {
+    const k = slotIndex(b.tile, s);
+    state.treeState[k] = TreeState.None;
+    state.treeTimer[k] = 0;
+  }
+  state.events.push({ kind: "built", tile: b.tile, building: b.kind });
+  if (b.kind === "house") housePeople(state);
+}
+
+function store(state: SimState, resource: Resource, amount: number): number {
+  const cap = storage(state);
+  const added = Math.max(0, Math.min(amount, cap - state.resources[resource]));
+  state.resources[resource] += added;
+  return added;
+}
+
+/** Homeless people move into houses with room, families together where possible. */
+function housePeople(state: SimState): void {
+  for (const v of state.villagers) {
+    if (v.home >= 0 || v.phase === "leave") continue;
+    const houses = state.buildings.filter((b) => houseRoom(state, b) > 0);
+    const kin = houses.find((h) => state.villagers.some((o) => o.home === h.id && o.family === v.family));
+    const empty = houses.find((h) => !state.villagers.some((o) => o.home === h.id));
+    const pick = kin ?? empty ?? houses[0];
+    if (pick) v.home = pick.id;
   }
 }
 
-// ---------------------------------------------------------------------------
-// The yearly step
+function sendAway(island: Island, state: SimState, v: Villager): void {
+  release(state, v);
+  v.home = -1;
+  v.phase = "leave";
+  walkTo(v, searchPath(island, v.at, (t) => t === island.dock) ?? []);
+}
 
-/** Lowest river position holding a dam (tiles below it are safe from floods). */
-function lowestDam(island: Island, w: TileArrays): number {
-  for (let k = 0; k < island.river.length; k++) {
-    if (w.dam[island.river[k] ?? 0] === 1) return k;
+// ---------------------------------------------------------------------------------------------
+// One step
+
+export function step(island: Island, state: SimState, rng: Random): void {
+  if (state.ended) return;
+  state.tick++;
+  const inYear = state.tick % TPY;
+  if (inYear === 0) newYear(island, state, rng);
+  growTrees(state);
+  stepFlood(island, state, inYear);
+  assignJobs(island, state);
+  for (const v of [...state.villagers]) stepVillager(island, state, v);
+  if (inYear === BALANCE.time.winterTick) winter(island, state);
+  checkEnd(state);
+}
+
+function growTrees(state: SimState): void {
+  const n = state.treeState.length;
+  const growth = state.mods.growth;
+  for (let k = 0; k < n; k++) {
+    const s = state.treeState[k];
+    if (s === TreeState.Alive) state.treeAge[k] = (state.treeAge[k] ?? 0) + growth;
+    else if (s === TreeState.Falling || s === TreeState.Stump) {
+      const t = (state.treeTimer[k] ?? 0) - 1;
+      state.treeTimer[k] = t;
+      if (t > 0) continue;
+      if (s === TreeState.Falling) {
+        state.treeState[k] = TreeState.Stump;
+        state.treeTimer[k] = BALANCE.trees.stumpYears * TPY;
+        state.treeAge[k] = 0;
+      } else state.treeState[k] = TreeState.None;
+    }
   }
-  return Number.POSITIVE_INFINITY;
 }
 
-/** Does a flood reach this tile? It must touch the river above every dam. */
-export function floodExposed(island: Island, w: TileArrays, tile: number, damAt = lowestDam(island, w)): boolean {
-  for (const n of island.grid.neighbors[tile] ?? []) {
-    const k = island.riverIndex[n] ?? NOT_RIVER;
-    if (k !== NOT_RIVER && k < damAt) return true;
+function newYear(island: Island, state: SimState, rng: Random): void {
+  const { grid } = island;
+  const year = yearOf(state);
+  // Grown trees drop seeds on free places nearby: forests creep slowly outward.
+  for (let tile = 0; tile < grid.size; tile++) {
+    for (let s = 0; s < SLOTS; s++) {
+      const k = slotIndex(tile, s);
+      if (!matureTree(state, k) || rng.next() >= BALANCE.trees.seedChance * state.mods.growth) continue;
+      const near = [tile, ...(grid.neighbors[tile] ?? [])];
+      const target = near[Math.floor(rng.next() * near.length)] ?? tile;
+      const slot = freeTreeSlot(island, state, target);
+      if (slot < 0) continue;
+      const t = slotIndex(target, slot);
+      state.treeState[t] = TreeState.Alive;
+      state.treeAge[t] = 0;
+    }
   }
-  return false;
+  // Ruins crumble away.
+  for (const b of [...state.buildings]) {
+    if (b.ruin <= 0) continue;
+    b.ruin--;
+    if (b.ruin === 0) removeBuilding(state, b);
+  }
+  // Paths grass over where nobody walks.
+  for (let i = 0; i < state.wear.length; i++) state.wear[i] = (state.wear[i] ?? 0) * (1 - BALANCE.timeline.pathFade);
+  // Elders retire to the mainland.
+  for (const v of state.villagers) {
+    if (v.phase !== "leave" && v.age >= BALANCE.villagers.retireAge) {
+      sendAway(island, state, v);
+      state.events.push({ kind: "retire", family: v.family });
+    }
+  }
+  const total = people(state);
+  // Babies, when food is plentiful and the house has room.
+  if (state.resources.food >= total * BALANCE.people.plentyFoodPerPerson) {
+    for (const b of state.buildings) {
+      if (houseRoom(state, b) <= 0 || total >= BALANCE.villagers.max) continue;
+      const parent = state.villagers.find((v) => v.home === b.id && v.age >= BALANCE.villagers.workAge && v.phase !== "leave");
+      if (!parent || rng.next() >= BALANCE.people.birthChance) continue;
+      newVillager(state, parent.family, 0, b.tile, b.id);
+      state.events.push({ kind: "born", family: parent.family });
+    }
+  }
+  // Newcomers, when there are homes to spare and the village looks happy.
+  const room = state.buildings.reduce((sum, b) => sum + Math.max(0, houseRoom(state, b)), 0);
+  const fam = island.def.families[state.nextFamily % island.def.families.length];
+  if (
+    fam &&
+    room >= BALANCE.people.arrivalAdults &&
+    state.happiness >= BALANCE.people.arrivalHappiness &&
+    people(state) + BALANCE.people.arrivalAdults <= BALANCE.villagers.max &&
+    rng.next() < BALANCE.people.arrivalChance + state.mods.arrival
+  ) {
+    state.nextFamily++;
+    for (let a = 0; a < BALANCE.people.arrivalAdults; a++) {
+      newVillager(state, fam, BALANCE.villagers.adultAgeMin + rng.next() * BALANCE.villagers.adultAgeSpread, island.dock, -1);
+    }
+    state.events.push({ kind: "arrive", family: fam });
+  }
+  housePeople(state);
+  // A flood is coming this year.
+  if (island.floodYears.has(year)) state.flood = { year, timer: 0, tiles: [], struck: false };
+  // A new era.
+  if (state.era === 1 && people(state) >= BALANCE.eras.villagePeople && state.buildings.filter((b) => b.kind === "house" && active(b)).length >= BALANCE.eras.villageHouses) {
+    state.era = 2;
+    state.events.push({ kind: "era", era: 2 });
+  }
 }
 
-/** Advance the world from the end of `year - 1` to the end of `year`. */
-export function stepYear(island: Island, w: WorldState, year: number, events: HistoryEvent[]): void {
-  const displaced = flood(island, w, year, events);
-  growNature(island, w, year);
-  beavers(island, w, year, events);
-  people(island, w, year, displaced, events);
-  buildings(island, w, year, events);
-}
-
-function flood(island: Island, w: WorldState, year: number, events: HistoryEvent[]): Household[] {
-  if (!island.floodYears.has(year)) return [];
-  const damAt = lowestDam(island, w);
-  const displaced: Household[] = [];
+/** Tiles a flood reaches: the flood plain, except where a levee holds the river back. */
+export function floodTiles(island: Island, state: SimState): number[] {
+  const levees = state.buildings.filter((b) => b.kind === "levee" && active(b));
+  const out: number[] = [];
   for (let i = 0; i < island.grid.size; i++) {
-    const b = w.building[i] as Building;
-    if (!FLOODABLE.has(b) || !floodExposed(island, w, i, damAt)) continue;
-    events.push({ year, kind: "flood", tile: i, building: b });
-    if (b === Building.House) {
-      const h = w.households[w.owner[i] ?? NO_OWNER];
-      if (h) {
-        h.tile = -1;
-        displaced.push(h);
+    if (!island.floodPlain[i]) continue;
+    if (levees.some((l) => island.grid.distance(l.tile, i) <= BALANCE.floods.leveeReach)) continue;
+    out.push(i);
+  }
+  return out;
+}
+
+function stepFlood(island: Island, state: SimState, inYear: number): void {
+  const f = state.flood;
+  if (!f) return;
+  f.timer++;
+  if (!f.struck && inYear >= BALANCE.floods.peakTick) {
+    f.struck = true;
+    const tiles = floodTiles(island, state);
+    f.tiles.push(...tiles);
+    let losses = 0;
+    for (const tile of tiles) {
+      const b = buildingAt(state, tile);
+      if (b && b.kind !== "dock" && b.kind !== "levee" && b.ruin === 0) {
+        ruin(state, b);
+        losses++;
+        state.events.push({ kind: "ruined", tile, building: b.kind });
+      }
+      for (let s = 0; s < SLOTS; s++) {
+        const k = slotIndex(tile, s);
+        if (state.treeState[k] === TreeState.Alive && (state.treeAge[k] ?? 0) < BALANCE.floods.saplingYears * TPY) state.treeState[k] = TreeState.None;
       }
     }
-    w.building[i] = Building.Ruin;
-    w.owner[i] = NO_OWNER;
-    w.ruin[i] = BALANCE.floods.ruinYears;
+    state.floodLosses[String(f.year)] = losses;
+    state.events.push({ kind: "flood", year: f.year, losses });
   }
-  return displaced;
+  if (f.timer >= BALANCE.floods.durationTicks) state.flood = null;
 }
 
-function isMature(w: TileArrays, i: number): boolean {
-  return w.terrain[i] === Terrain.Forest && (w.forestAge[i] ?? 0) >= BALANCE.forest.matureAge;
-}
-
-function isOpenMeadow(w: TileArrays, i: number): boolean {
-  return w.terrain[i] === Terrain.Meadow && w.building[i] === Building.None && w.boulder[i] === 0;
-}
-
-function growNature(island: Island, w: WorldState, year: number): void {
-  const { grid, def } = island;
-  const sprouts: number[] = [];
-  for (let i = 0; i < grid.size; i++) {
-    if (!isOpenMeadow(w, i)) continue;
-    let mature = 0;
-    for (const n of grid.neighbors[i] ?? []) if (isMature(w, n)) mature++;
-    if (mature === 0) {
-      if (noise(def.seed, year, i, Channel.WildSeed) < BALANCE.forest.wildSeedChance) sprouts.push(i);
-      continue;
+function winter(island: Island, state: SimState): void {
+  const year = yearOf(state);
+  const harsh = island.harshWinters.has(year);
+  const factor = harsh ? BALANCE.economy.harshWinterFactor : 1;
+  const folk = state.villagers.filter((v) => v.phase !== "leave");
+  const homes = new Set(folk.map((v) => v.home).filter((h) => h >= 0));
+  const needFood = folk.length * BALANCE.economy.foodPerPerson * factor;
+  const needWood = homes.size * BALANCE.economy.woodPerHouse * factor;
+  const food = Math.min(needFood, state.resources.food);
+  const wood = Math.min(needWood, state.resources.wood);
+  state.resources.food -= food;
+  state.resources.wood -= wood;
+  const shortFood = needFood - food;
+  const shortWood = needWood - wood;
+  const homeless = folk.filter((v) => v.home < 0).length;
+  const P = BALANCE.people;
+  const wells = Math.min(P.maxWells, state.buildings.filter((b) => b.kind === "well" && active(b)).length);
+  if (shortFood <= 0 && shortWood <= 0 && homeless === 0) {
+    state.happiness += P.contentGain + wells * P.wellGain;
+  } else {
+    const cold = shortFood / (BALANCE.economy.foodPerPerson * factor) + shortWood / (BALANCE.economy.woodPerHouse * factor);
+    state.happiness -= cold * P.hungerPenalty + homeless * P.homelessPenalty;
+  }
+  state.happiness = Math.max(0, Math.min(P.happinessMax, state.happiness));
+  state.events.push({ kind: "winter", food, wood, shortFood, shortWood, harsh });
+  // After a hungry winter in an unhappy village, the smallest family gives up and sails away.
+  if ((shortFood > 0 || shortWood > 0) && state.happiness < P.leaveHappiness) {
+    const counts = new Map<string, number>();
+    for (const v of folk) counts.set(v.family, (counts.get(v.family) ?? 0) + 1);
+    const families = [...counts.entries()].sort((a, b) => a[1] - b[1] || a[0].localeCompare(b[0]));
+    const leaving = families[0]?.[0];
+    if (leaving) {
+      for (const v of folk) if (v.family === leaving) sendAway(island, state, v);
+      const key = String(year);
+      state.departures[key] = [...(state.departures[key] ?? []), leaving];
+      state.events.push({ kind: "leave", family: leaving, reason: "hunger" });
+      // Fewer mouths: those who stay take heart, so one bad winter does not empty the island.
+      state.happiness = Math.max(state.happiness, P.leaveHappiness);
     }
-    const chance = mature === 1 ? BALANCE.forest.spreadChanceOne : BALANCE.forest.spreadChanceTwo;
-    if (noise(def.seed, year, i, Channel.ForestSpread) < chance) sprouts.push(i);
-  }
-  for (let i = 0; i < grid.size; i++) {
-    if (w.terrain[i] === Terrain.Forest) w.forestAge[i] = Math.min(BALANCE.forest.maxAge, (w.forestAge[i] ?? 0) + 1);
-    if (w.building[i] === Building.Ruin) {
-      w.ruin[i] = Math.max(0, (w.ruin[i] ?? 0) - 1);
-      if (w.ruin[i] === 0) w.building[i] = Building.None;
-    }
-  }
-  for (const i of sprouts) {
-    w.terrain[i] = Terrain.Forest;
-    w.forestAge[i] = 0;
   }
 }
 
-function beavers(island: Island, w: WorldState, year: number, events: HistoryEvent[]): void {
-  for (const tile of island.river) {
-    if (w.dam[tile] === 1) continue;
-    let mature = 0;
-    for (const n of island.grid.neighbors[tile] ?? []) if (isMature(w, n)) mature++;
-    w.beaver[tile] = mature >= BALANCE.beavers.forestNeighbors ? (w.beaver[tile] ?? 0) + 1 : 0;
-    if ((w.beaver[tile] ?? 0) >= BALANCE.beavers.settleYears) buildDam(island, w, tile, year, events);
+function checkEnd(state: SimState): void {
+  const n = people(state);
+  state.peakPeople = Math.max(state.peakPeople, n);
+  if (state.tick >= (BALANCE.time.endYear - BALANCE.time.startYear) * TPY) {
+    state.ended = "finished";
+    state.events.push({ kind: "end", reason: "finished" });
+  } else if (n === 0 && state.villagers.length === 0) {
+    state.ended = "collapse";
+    state.events.push({ kind: "end", reason: "collapse" });
   }
 }
 
-// ---------------------------------------------------------------------------
-// People and buildings
+// ---------------------------------------------------------------------------------------------
+// Jobs
 
-/** Mature forest tiles in wood range of a site, nearest first. */
-function woodNear(island: Island, w: TileArrays, site: number): number[] {
+function assignJobs(island: Island, state: SimState): void {
   const { grid } = island;
-  const found: number[] = [];
-  for (let i = 0; i < grid.size; i++) {
-    if (isMature(w, i) && grid.distance(site, i) <= BALANCE.town.woodRange) found.push(i);
-  }
-  return found.sort((a, b) => grid.distance(site, a) - grid.distance(site, b) || a - b);
-}
-
-/** Nearest open meadow to `origin` that passes `ok` and has `wood` trees in range; -1 if none. */
-function findSite(island: Island, w: TileArrays, origin: number, wood: number, ok: (i: number) => boolean = () => true): number {
-  const { grid } = island;
-  let best = -1;
-  let bestDist = Number.POSITIVE_INFINITY;
-  for (let i = 0; i < grid.size; i++) {
-    if (!isOpenMeadow(w, i) || !ok(i)) continue;
-    const d = grid.distance(origin, i);
-    if (d >= bestDist) continue;
-    if (woodNear(island, w, i).length < wood) continue;
-    best = i;
-    bestDist = d;
-  }
-  return best;
-}
-
-function build(island: Island, w: WorldState, site: number, kind: Building, wood: number, year: number, events: HistoryEvent[]): void {
-  for (const t of woodNear(island, w, site).slice(0, wood)) {
-    w.terrain[t] = Terrain.Meadow;
-    w.forestAge[t] = 0;
-    events.push({ year, kind: "chop", tile: t });
-  }
-  w.building[site] = kind;
-}
-
-function people(island: Island, w: WorldState, year: number, displaced: Household[], events: HistoryEvent[]): void {
-  const { town } = BALANCE;
-  // Flooded-out households rebuild nearby if they can, or leave the island.
-  for (const h of displaced) {
-    const site = findSite(island, w, island.dock, town.houseWood);
-    if (site < 0) {
-      h.present = false;
-      events.push({ year, kind: "leave", tile: island.dock, family: h.family });
-      continue;
-    }
-    build(island, w, site, Building.House, town.houseWood, year, events);
-    w.owner[site] = h.id;
-    h.tile = site;
-    events.push({ year, kind: "house", tile: site, family: h.family });
-  }
-  // New families land at the dock and settle if there is land and wood; otherwise they sail on.
-  for (const a of island.arrivalsByYear.get(year) ?? []) {
-    const site = findSite(island, w, island.dock, town.houseWood);
-    if (site < 0) {
-      events.push({ year, kind: "sailOn", tile: island.dock, family: a.family });
-      continue;
-    }
-    settle(island, w, a.family, site, year, events);
-    events.push({ year, kind: "arrive", tile: site, family: a.family });
-  }
-  // Firewood: every household takes a mature tree from nearby now and then.
-  for (const h of w.households) {
-    if (!h.present || h.tile < 0 || year === h.founded || (year - h.founded) % town.fuelYears !== 0) continue;
-    const tree = woodNear(island, w, h.tile)[0];
-    if (tree === undefined) {
-      // A cold winter: the household leaves its house to the weather and moves away.
-      w.building[h.tile] = Building.Ruin;
-      w.owner[h.tile] = NO_OWNER;
-      w.ruin[h.tile] = BALANCE.floods.ruinYears;
-      events.push({ year, kind: "leave", tile: h.tile, family: h.family });
-      h.tile = -1;
-      h.present = false;
-      continue;
-    }
-    w.terrain[tree] = Terrain.Meadow;
-    w.forestAge[tree] = 0;
-    events.push({ year, kind: "chop", tile: tree });
-  }
-  // Grown children found households next to their parents.
-  const count = w.households.length;
-  for (let k = 0; k < count; k++) {
-    const h = w.households[k];
-    if (!h || !h.present || h.tile < 0 || year - h.lastChild < town.generationYears) continue;
-    if (w.households.length >= town.maxHouseholds) break;
-    const site = findSite(island, w, h.tile, town.houseWood);
-    if (site < 0) continue;
-    h.lastChild = year;
-    settle(island, w, h.family, site, year, events);
-    events.push({ year, kind: "house", tile: site, family: h.family });
-  }
-}
-
-function settle(island: Island, w: WorldState, family: string, site: number, year: number, events: HistoryEvent[]): void {
-  const h: Household = { id: w.households.length, family, founded: year, tile: site, lastChild: year, present: true };
-  w.households.push(h);
-  build(island, w, site, Building.House, BALANCE.town.houseWood, year, events);
-  w.owner[site] = h.id;
-}
-
-function count(w: TileArrays, kind: Building): number {
-  let n = 0;
-  for (let i = 0; i < w.building.length; i++) if (w.building[i] === kind) n++;
-  return n;
-}
-
-function touches(island: Island, w: TileArrays, tile: number, kind: Building): boolean {
-  return (island.grid.neighbors[tile] ?? []).some((n) => w.building[n] === kind);
-}
-
-function buildings(island: Island, w: WorldState, year: number, events: HistoryEvent[]): void {
-  const { town } = BALANCE;
-  const { grid } = island;
-  // Fields with no house beside them go fallow; with nobody left, the mill and bakery fall into ruin.
-  const empty = w.households.every((h) => !h.present || h.tile < 0);
-  for (let i = 0; i < grid.size; i++) {
-    const b = w.building[i];
-    if (b === Building.Farm && !touches(island, w, i, Building.House)) w.building[i] = Building.None;
-    if (empty && (b === Building.Mill || b === Building.Bakery)) {
-      w.building[i] = Building.Ruin;
-      w.ruin[i] = BALANCE.floods.ruinYears;
-    }
-  }
-  // Farms: every house gets one field beside it once the town is big enough.
-  if (count(w, Building.House) >= town.farmMinHouses) {
-    for (let i = 0; i < grid.size; i++) {
-      if (w.building[i] !== Building.House || touches(island, w, i, Building.Farm)) continue;
-      const field = (grid.neighbors[i] ?? []).filter((n) => isOpenMeadow(w, n)).sort((a, b) => a - b)[0];
-      if (field === undefined) continue;
-      w.building[field] = Building.Farm;
-      events.push({ year, kind: "farm", tile: field });
-    }
-  }
-  // The mill: beside the river and a farm, once there is grain enough.
-  if (count(w, Building.Mill) === 0 && count(w, Building.Farm) >= town.millMinFarms) {
-    const site = findSite(island, w, island.dock, town.millWood, (i) => {
-      const riverside = (grid.neighbors[i] ?? []).some((n) => w.terrain[n] === Terrain.River);
-      return riverside && touches(island, w, i, Building.Farm);
-    });
-    if (site >= 0) {
-      build(island, w, site, Building.Mill, town.millWood, year, events);
-      events.push({ year, kind: "mill", tile: site });
-    }
-  }
-  // The bakery: near the mill and beside a house, once the town is a real town.
-  if (count(w, Building.Bakery) === 0 && count(w, Building.House) >= town.bakeryMinHouses) {
-    const mills: number[] = [];
-    for (let i = 0; i < grid.size; i++) if (w.building[i] === Building.Mill) mills.push(i);
-    if (mills.length > 0) {
-      const site = findSite(island, w, island.dock, town.bakeryWood, (i) => {
-        return touches(island, w, i, Building.House) && mills.some((m) => grid.distance(m, i) <= town.bakeryMillRange);
-      });
-      if (site >= 0) {
-        build(island, w, site, Building.Bakery, town.bakeryWood, year, events);
-        events.push({ year, kind: "bakery", tile: site });
+  for (const v of state.villagers) {
+    if (v.job >= 0 || v.carry || v.phase === "leave" || v.age < BALANCE.villagers.workAge) continue;
+    let best: Building | undefined;
+    let bestScore = Infinity;
+    for (const b of state.buildings) {
+      if (b.ruin > 0) continue;
+      const def = BUILDINGS[b.kind];
+      const open = b.built ? def.workers - b.workers.length : BALANCE.villagers.buildersPerSite - b.workers.length;
+      if (open <= 0) continue;
+      // Building sites come first: everyone pitches in.
+      const score = grid.distance(v.at, b.tile) + (b.built ? grid.size : 0);
+      if (score < bestScore) {
+        bestScore = score;
+        best = b;
       }
     }
+    if (!best) continue;
+    best.workers.push(v.id);
+    v.job = best.id;
+    v.phase = "seek";
   }
 }
+
+function stepVillager(island: Island, state: SimState, v: Villager): void {
+  v.age += 1 / TPY;
+  if (v.path.length > 0) {
+    v.t += BALANCE.villagers.walkPerTick * state.mods.walk;
+    while (v.t >= 1 && v.path.length > 0) {
+      v.t -= 1;
+      v.at = v.path.shift() ?? v.at;
+      state.wear[v.at] = Math.min(BALANCE.timeline.maxWear, (state.wear[v.at] ?? 0) + BALANCE.timeline.stepWear);
+      v.next = v.path[0] ?? v.at;
+    }
+    if (v.path.length > 0) return;
+    v.t = 0;
+  }
+  if (v.phase === "leave") {
+    if (v.at === island.dock) state.villagers = state.villagers.filter((o) => o.id !== v.id);
+    return;
+  }
+  const job = buildingById(state, v.job);
+  if (!job) {
+    if (v.job >= 0) release(state, v);
+    if (v.age >= BALANCE.villagers.workAge) forage(island, state, v);
+    else goHome(island, state, v);
+    return;
+  }
+  if (!job.built) builder(island, state, v, job);
+  else work(island, state, v, job);
+}
+
+function goHome(island: Island, state: SimState, v: Villager): void {
+  const home = buildingById(state, v.home);
+  const target = home ? home.tile : island.dock;
+  if (v.at !== target) walkTo(v, searchPath(island, v.at, (t) => t === target));
+}
+
+export type BuildingStatus = "ok" | "building" | "ruin" | "noTrees" | "noRoom" | "noWorkers" | "full";
+
+/** Why a building is not producing, for the badge over it. */
+export function buildingStatus(island: Island, state: SimState, b: Building): BuildingStatus {
+  if (b.ruin > 0) return "ruin";
+  if (!b.built) return "building";
+  const def = BUILDINGS[b.kind];
+  if (def.workers > 0 && b.workers.length === 0) return "noWorkers";
+  const { grid } = island;
+  const range = BALANCE.economy.workRange;
+  const inReach = (test: (t: number) => boolean) => {
+    for (let t = 0; t < grid.size; t++) if (grid.distance(b.tile, t) <= range && test(t)) return true;
+    return false;
+  };
+  if (b.kind === "woodcutter" && !inReach((t) => fellableSlot(state, t) >= 0 || state.treeClaim.slice(t * SLOTS, (t + 1) * SLOTS).some((c) => c >= 0))) return "noTrees";
+  if (b.kind === "forester" && !inReach((t) => t !== b.tile && freeTreeSlot(island, state, t) >= 0)) return "noRoom";
+  if ((b.kind === "farm" || b.kind === "fisher") && state.resources.food >= storage(state)) return "full";
+  if (b.kind === "woodcutter" && state.resources.wood >= storage(state)) return "full";
+  if (b.kind === "quarry" && state.resources.stone >= storage(state)) return "full";
+  return "ok";
+}
+
+/** Jobless adults pick berries under trees near home and bring them to the store: a thin safety net. */
+function forage(island: Island, state: SimState, v: Villager): void {
+  const V = BALANCE.villagers;
+  const { grid } = island;
+  switch (v.phase) {
+    case "deliver":
+      if (v.carry) {
+        const added = store(state, v.carry, v.carryAmount);
+        if (added > 0) state.events.push({ kind: "gain", tile: v.at, resource: v.carry, amount: added });
+      }
+      v.carry = null;
+      v.carryAmount = 0;
+      v.phase = "idle";
+      return;
+    case "go":
+      v.phase = "act";
+      v.timer = V.forageTicks;
+      return;
+    case "act":
+      if (--v.timer > 0) return;
+      deliverPhase(island, state, v, state.resources.wood < state.resources.food ? "wood" : "food", V.forageFood);
+      return;
+    default: {
+      const home = buildingById(state, v.home);
+      const base = home ? home.tile : island.dock;
+      const berries = (t: number) => {
+        if (grid.distance(base, t) > V.forageRange) return false;
+        for (let s = 0; s < SLOTS; s++) if (matureTree(state, slotIndex(t, s))) return true;
+        return false;
+      };
+      const path = searchPath(island, v.at, berries, V.forageRange + V.forageRange);
+      if (!path) return goHome(island, state, v);
+      v.phase = "go";
+      walkTo(v, path);
+    }
+  }
+}
+
+function nearestStorePath(island: Island, state: SimState, from: number): number[] | null {
+  return searchPath(island, from, (t) => isStore(buildingAt(state, t)));
+}
+
+function builder(island: Island, state: SimState, v: Villager, site: Building): void {
+  switch (v.phase) {
+    case "seek":
+      if (v.carry) {
+        v.phase = "deliver";
+        walkTo(v, searchPath(island, v.at, (t) => t === site.tile));
+      } else if (site.hauls > 0) {
+        v.phase = "go";
+        v.goalSlot = GOAL_FETCH;
+        if (!walkTo(v, nearestStorePath(island, state, v.at))) release(state, v);
+      } else {
+        v.phase = "go";
+        v.goalSlot = GOAL_WORK;
+        walkTo(v, searchPath(island, v.at, (t) => t === site.tile));
+      }
+      return;
+    case "go":
+      v.phase = "act";
+      v.timer = v.goalSlot === GOAL_FETCH ? BALANCE.villagers.haulTicks : 0;
+      return;
+    case "act":
+      if (v.goalSlot === GOAL_FETCH) {
+        if (--v.timer > 0) return;
+        v.carry = "wood";
+        v.carryAmount = 0;
+        v.phase = "seek";
+        return;
+      }
+      site.work--;
+      if (site.work <= 0) complete(state, site);
+      return;
+    case "deliver":
+      site.hauls = Math.max(0, site.hauls - 1);
+      v.carry = null;
+      v.phase = "seek";
+      return;
+    default:
+      v.phase = "seek";
+  }
+}
+
+function deliverPhase(island: Island, state: SimState, v: Villager, resource: Resource, amount: number): void {
+  v.carry = resource;
+  v.carryAmount = amount;
+  v.phase = "deliver";
+  walkTo(v, nearestStorePath(island, state, v.at));
+}
+
+function wait(v: Villager): void {
+  v.phase = "idle";
+  v.timer = RETRY_TICKS;
+}
+
+function work(island: Island, state: SimState, v: Villager, b: Building): void {
+  const { grid } = island;
+  const range = BALANCE.economy.workRange;
+  const V = BALANCE.villagers;
+  if (v.phase === "deliver") {
+    if (v.carry) {
+      const added = store(state, v.carry, v.carryAmount);
+      if (added > 0) state.events.push({ kind: "gain", tile: v.at, resource: v.carry, amount: added });
+    }
+    v.carry = null;
+    v.carryAmount = 0;
+    v.phase = "seek";
+    return;
+  }
+  if (v.phase === "idle") {
+    if (v.at !== b.tile && v.path.length === 0 && v.timer === RETRY_TICKS) walkTo(v, searchPath(island, v.at, (t) => t === b.tile));
+    if (--v.timer > 0) return;
+    v.phase = "seek";
+  }
+  switch (b.kind) {
+    case "woodcutter": {
+      if (v.phase === "seek") {
+        const path = searchPath(island, v.at, (t) => grid.distance(b.tile, t) <= range && fellableSlot(state, t) >= 0);
+        const tile = path ? (path[path.length - 1] ?? v.at) : -1;
+        const slot = tile >= 0 ? fellableSlot(state, tile) : -1;
+        if (!path || slot < 0) return wait(v);
+        state.treeClaim[slotIndex(tile, slot)] = v.id;
+        v.goalTile = tile;
+        v.goalSlot = slot;
+        v.phase = "go";
+        walkTo(v, path);
+      } else if (v.phase === "go") {
+        v.phase = "act";
+        v.timer = V.chopTicks;
+      } else if (v.phase === "act" && --v.timer <= 0) {
+        const k = slotIndex(v.goalTile, v.goalSlot);
+        state.treeClaim[k] = -1;
+        if (state.treeState[k] === TreeState.Alive) {
+          state.treeState[k] = TreeState.Falling;
+          state.treeTimer[k] = BALANCE.trees.fallTicks;
+          state.events.push({ kind: "chop", tile: v.goalTile });
+          v.goalSlot = -1;
+          deliverPhase(island, state, v, "wood", BALANCE.trees.logWood);
+        } else {
+          v.goalSlot = -1;
+          v.phase = "seek";
+        }
+      }
+      return;
+    }
+    case "forester": {
+      if (v.phase === "seek") {
+        const path = searchPath(island, v.at, (t) => grid.distance(b.tile, t) <= range && t !== b.tile && freeTreeSlot(island, state, t) >= 0);
+        const tile = path ? (path[path.length - 1] ?? v.at) : -1;
+        const slot = tile >= 0 ? freeTreeSlot(island, state, tile) : -1;
+        if (!path || slot < 0) return wait(v);
+        state.treeClaim[slotIndex(tile, slot)] = v.id;
+        v.goalTile = tile;
+        v.goalSlot = slot;
+        v.phase = "go";
+        walkTo(v, path);
+      } else if (v.phase === "go") {
+        v.phase = "act";
+        v.timer = V.plantTicks;
+      } else if (v.phase === "act" && --v.timer <= 0) {
+        const k = slotIndex(v.goalTile, v.goalSlot);
+        state.treeClaim[k] = -1;
+        if (state.treeState[k] === TreeState.None && (state.tileBuilding[v.goalTile] ?? -1) < 0) {
+          state.treeState[k] = TreeState.Alive;
+          state.treeAge[k] = 0;
+          state.events.push({ kind: "plant", tile: v.goalTile });
+        }
+        v.goalSlot = -1;
+        wait(v);
+        v.timer = V.plantTicks;
+      }
+      return;
+    }
+    case "farm": {
+      if (v.phase === "seek") {
+        v.phase = "go";
+        walkTo(v, searchPath(island, v.at, (t) => t === b.tile));
+      } else if (v.phase === "go") v.phase = "act";
+      else if (v.phase === "act") {
+        b.growth += state.mods.farm / BALANCE.economy.farmTicksPerHarvest;
+        if (b.growth >= 1) {
+          b.growth -= 1;
+          const mill = workingMillNear(island, state, b.tile) ? BALANCE.economy.millBonus : 0;
+          const silt = island.floodPlain[b.tile] ? BALANCE.economy.siltBonus : 0;
+          const bonus = 1 + mill + silt;
+          deliverPhase(island, state, v, "food", Math.round(BALANCE.economy.farmHarvestFood * bonus));
+        }
+      }
+      return;
+    }
+    case "fisher":
+    case "quarry": {
+      const fisher = b.kind === "fisher";
+      if (v.phase === "seek") {
+        v.phase = "go";
+        walkTo(v, searchPath(island, v.at, (t) => t === b.tile));
+      } else if (v.phase === "go") {
+        v.phase = "act";
+        v.timer = fisher ? V.fishTicks : V.quarryTicks;
+      } else if (v.phase === "act" && --v.timer <= 0) {
+        if (fisher) deliverPhase(island, state, v, "food", BALANCE.economy.fishFood);
+        else deliverPhase(island, state, v, "stone", BALANCE.economy.stoneLoad);
+      }
+      return;
+    }
+    case "mill": {
+      if (v.phase === "seek") {
+        v.phase = "go";
+        walkTo(v, searchPath(island, v.at, (t) => t === b.tile));
+      } else if (v.phase === "go") v.phase = "act";
+      return;
+    }
+    default:
+      release(state, v);
+  }
+}
+
+export { addBuilding };

@@ -1,6 +1,8 @@
 import {
+  AdditiveBlending,
   Color,
   DoubleSide,
+  MeshBasicMaterial,
   MeshDepthMaterial,
   MeshStandardMaterial,
   RGBADepthPacking,
@@ -60,6 +62,12 @@ export interface Materials {
   readonly glass: MeshStandardMaterial;
   readonly cloth: MeshStandardMaterial;
   readonly rock: MeshStandardMaterial;
+  /** White, so instance colours show (villagers' family colours). */
+  readonly tinted: MeshStandardMaterial;
+  readonly skin: MeshStandardMaterial;
+  readonly earth: MeshStandardMaterial;
+  /** Echoes of buildings from an erased timeline. */
+  readonly ghost: MeshBasicMaterial;
 }
 
 export function makeMaterials(tex: Textures): Materials {
@@ -95,5 +103,9 @@ export function makeMaterials(tex: Textures): Materials {
     glass: new MeshStandardMaterial({ color: 0x1c2a33, roughness: 0.08, metalness: 0.4, envMapIntensity: 1.6 }),
     cloth: new MeshStandardMaterial({ color: 0xeee4cf, roughness: 0.95, side: DoubleSide }),
     rock: textured(tex.diff.rock, tex.nor.rock, 0xd8d4cc, 0.85, 1.4),
+    tinted: new MeshStandardMaterial({ color: 0xffffff, roughness: 0.9 }),
+    skin: new MeshStandardMaterial({ color: 0xe9b48f, roughness: 0.7 }),
+    earth: textured(tex.diff.soil, tex.nor.soil, 0xc9b49a, 0.97),
+    ghost: new MeshBasicMaterial({ color: 0x8fe3ff, transparent: true, opacity: 0.32, depthWrite: false, blending: AdditiveBlending }),
   };
 }

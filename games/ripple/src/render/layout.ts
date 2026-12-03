@@ -1,5 +1,5 @@
 import type { HexGrid } from "../sim/hex";
-import { Building, Terrain } from "../sim/types";
+import { Terrain } from "../sim/types";
 
 /** Distance from a hex centre to a corner, in world units. */
 export const HEX_RADIUS = 1;
@@ -52,44 +52,3 @@ export const TERRAIN_COLOR: Readonly<Record<Terrain, number>> = {
   [Terrain.River]: 0x4f9cc9,
   [Terrain.Pond]: 0x5aaed6,
 };
-
-/** What stands on a tile, for drawing. Trees, buildings, boulders and dams are mutually exclusive. */
-export const Prop = {
-  None: 0,
-  Tree: 1,
-  House: 2,
-  Farm: 3,
-  Mill: 4,
-  Bakery: 5,
-  Ruin: 6,
-  Dock: 7,
-  Boulder: 8,
-  Dam: 9,
-} as const;
-export type Prop = (typeof Prop)[keyof typeof Prop];
-
-const BUILDING_PROP: Readonly<Record<Building, Prop>> = {
-  [Building.None]: Prop.None,
-  [Building.Dock]: Prop.Dock,
-  [Building.House]: Prop.House,
-  [Building.Farm]: Prop.Farm,
-  [Building.Mill]: Prop.Mill,
-  [Building.Bakery]: Prop.Bakery,
-  [Building.Ruin]: Prop.Ruin,
-};
-
-export interface PropSource {
-  readonly terrain: ArrayLike<number>;
-  readonly building: ArrayLike<number>;
-  readonly boulder: ArrayLike<number>;
-  readonly dam: ArrayLike<number>;
-}
-
-export function propAt(s: PropSource, tile: number): Prop {
-  const b = (s.building[tile] ?? Building.None) as Building;
-  if (b !== Building.None) return BUILDING_PROP[b];
-  if (s.boulder[tile] === 1) return Prop.Boulder;
-  if (s.dam[tile] === 1) return Prop.Dam;
-  if (s.terrain[tile] === Terrain.Forest) return Prop.Tree;
-  return Prop.None;
-}

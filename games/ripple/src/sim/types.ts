@@ -7,107 +7,137 @@ export const Terrain = {
   Rock: 3,
   Sand: 4,
   River: 5,
+  /** Kept for the renderer's height table; the R1 sim makes no ponds. */
   Pond: 6,
 } as const;
 export type Terrain = (typeof Terrain)[keyof typeof Terrain];
 
-export const Building = {
-  None: 0,
-  Dock: 1,
-  House: 2,
-  Farm: 3,
-  Mill: 4,
-  Bakery: 5,
-  Ruin: 6,
-} as const;
-export type Building = (typeof Building)[keyof typeof Building];
+export type Resource = "wood" | "food" | "stone";
+export const RESOURCES: readonly Resource[] = ["wood", "food", "stone"];
+export type Resources = Record<Resource, number>;
 
-/** Buildings a flood can destroy. */
-export const FLOODABLE: ReadonlySet<Building> = new Set([Building.House, Building.Farm, Building.Mill, Building.Bakery]);
+export type BuildingKind =
+  | "dock"
+  | "house"
+  | "woodcutter"
+  | "forester"
+  | "farm"
+  | "fisher"
+  | "storehouse"
+  | "levee"
+  | "quarry"
+  | "mill"
+  | "well";
 
-/** Named building ids used by content (goals, locale keys). */
-export type BuildingId = "house" | "farm" | "mill" | "bakery";
-export const BUILDING_BY_ID: Readonly<Record<BuildingId, Building>> = {
-  house: Building.House,
-  farm: Building.Farm,
-  mill: Building.Mill,
-  bakery: Building.Bakery,
-};
+/** Where a building may stand. */
+export type SiteRule = "land" | "shore" | "river" | "rock";
 
-/** One family arriving at the dock in a given year (island content). */
-export interface Arrival {
-  readonly family: string;
-  readonly year: number;
+/** Building content (src/content/buildings.ts). */
+export interface BuildingDef {
+  readonly kind: BuildingKind;
+  /** 1 Settlement, 2 Village. */
+  readonly era: number;
+  readonly cost: Readonly<Partial<Resources>>;
+  /** Loads builders carry from the store to the site, then steps of building work. */
+  readonly hauls: number;
+  readonly work: number;
+  /** Job places. */
+  readonly workers: number;
+  /** People a house holds. */
+  readonly residents: number;
+  readonly site: SiteRule;
 }
 
-/** Island content: the map and its fixed history (arrivals and flood years). */
+export const TreeState = { None: 0, Alive: 1, Falling: 2, Stump: 3 } as const;
+export type TreeState = (typeof TreeState)[keyof typeof TreeState];
+
+export interface Building {
+  readonly id: number;
+  readonly kind: BuildingKind;
+  readonly tile: number;
+  built: boolean;
+  /** Loads still to haul, then work steps still to do. */
+  hauls: number;
+  work: number;
+  /** Villager ids working here (or building it). */
+  workers: number[];
+  /** Farm: share of the way to the next harvest. */
+  growth: number;
+  /** Years a ruin still stands (0 when not a ruin). */
+  ruin: number;
+}
+
+export type Phase = "idle" | "seek" | "go" | "act" | "deliver" | "leave";
+
+export interface Villager {
+  readonly id: number;
+  readonly family: string;
+  /** Age in years (fractional). */
+  age: number;
+  home: number;
+  job: number;
+  phase: Phase;
+  /** Tile the villager is on, the tile it walks to next, and how far between them (0..1). */
+  at: number;
+  next: number;
+  t: number;
+  path: number[];
+  /** Where the current task happens: a tile, and (for trees) a tree place index. */
+  goalTile: number;
+  goalSlot: number;
+  carry: Resource | null;
+  carryAmount: number;
+  timer: number;
+}
+
+export interface Flood {
+  readonly year: number;
+  timer: number;
+  /** Tiles under water at the peak. */
+  readonly tiles: number[];
+  struck: boolean;
+}
+
+export type SimEvent =
+  | { kind: "built"; tile: number; building: BuildingKind }
+  | { kind: "placed"; tile: number; building: BuildingKind }
+  | { kind: "chop"; tile: number }
+  | { kind: "plant"; tile: number }
+  | { kind: "gain"; tile: number; resource: Resource; amount: number }
+  | { kind: "winter"; food: number; wood: number; shortFood: number; shortWood: number; harsh: boolean }
+  | { kind: "flood"; year: number; losses: number }
+  | { kind: "ruined"; tile: number; building: BuildingKind }
+  | { kind: "arrive"; family: string }
+  | { kind: "born"; family: string }
+  | { kind: "leave"; family: string; reason: "hunger" | "flood" }
+  | { kind: "retire"; family: string }
+  | { kind: "era"; era: number }
+  | { kind: "quest"; id: string }
+  | { kind: "end"; reason: "finished" | "collapse" };
+
+/** Bonuses from Chrono upgrades, fixed for one run. */
+export interface RunMods {
+  readonly walk: number;
+  readonly growth: number;
+  readonly farm: number;
+  readonly foresight: number;
+  readonly charges: number;
+  readonly startWood: number;
+  readonly startFood: number;
+  readonly arrival: number;
+}
+
+/** Island content: the map and its fixed future (floods, harsh winters, newcomer families). */
 export interface IslandDef {
   readonly id: string;
-  /** Seed for local noise (forest spread). */
   readonly seed: number;
   /**
    * Rows of an odd-r offset hex map, one character per tile, separated by spaces:
-   * `~` sea, `.` meadow, `f` forest, `k` rock, `s` sand, `r` river, `R` river source,
-   * `D` dock (sand), `o` boulder on meadow.
+   * `~` sea, `.` meadow, `f` forest, `k` rock, `s` sand, `r` river, `R` river source, `D` dock (sand).
    */
   readonly map: readonly string[];
-  readonly arrivals: readonly Arrival[];
   readonly floodYears: readonly number[];
-}
-
-/** A household: one family branch living in one house. */
-export interface Household {
-  readonly id: number;
-  readonly family: string;
-  readonly founded: number;
-  /** Tile of its house, or -1 when it has none (flooded out and gone). */
-  tile: number;
-  /** Year it last founded a child household (or its founding year). */
-  lastChild: number;
-  /** False once the household has left the island. */
-  present: boolean;
-}
-
-export type NudgeVerb = "plant" | "move";
-
-export interface PlantNudge {
-  readonly verb: "plant";
-  readonly year: number;
-  readonly tile: number;
-}
-
-export interface MoveNudge {
-  readonly verb: "move";
-  readonly year: number;
-  /** The tile holding the boulder. */
-  readonly tile: number;
-  /** An adjacent tile to roll it onto. */
-  readonly to: number;
-}
-
-export type Nudge = PlantNudge | MoveNudge;
-
-export type EventKind =
-  | "plant"
-  | "move"
-  | "fizzle"
-  | "flood"
-  | "dam"
-  | "arrive"
-  | "sailOn"
-  | "house"
-  | "leave"
-  | "farm"
-  | "mill"
-  | "bakery"
-  | "chop";
-
-/** Something that happened in the history. `family` is set for people events. */
-export interface HistoryEvent {
-  readonly year: number;
-  readonly kind: EventKind;
-  readonly tile: number;
-  readonly family?: string;
-  /** For a flood: the building it destroyed. */
-  readonly building?: Building;
+  readonly harshWinters: readonly number[];
+  /** The founding family, then newcomers in order of arrival. */
+  readonly families: readonly string[];
 }

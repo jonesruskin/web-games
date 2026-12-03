@@ -1,42 +1,83 @@
-import { createMigrator } from "@studio/core";
+import { createMigrator, type RngState } from "@studio/core";
+import type { Echo } from "../sim/sim";
+import type { SimState } from "../sim/state";
 
 /**
  * Ripple save format.
  * Version history (add a migration for every bump):
- *   v1 (M0): which letter the player is on, and the best result for each answered letter.
+ *   v1 (M0): the old letter puzzle: which letter the player was on and the best result per letter.
+ *   v2 (R1): the village builder: Chrono meta progress, plus the run in progress.
  */
-export interface LetterRecord {
-  /** Fewest nudges that completed it. */
-  readonly nudges: number;
-  /** 1 (complete) or 2 (at or under par). */
-  readonly stars: number;
+export interface MetaSave {
+  /** Chrono energy banked, to spend on upgrades. */
+  chrono: number;
+  /** Upgrade levels by id. */
+  upgrades: Record<string, number>;
+  bestLegacy: number;
+  runs: number;
+  muted: boolean;
+  /** The guided first letters have been seen through once. */
+  tutorialDone: boolean;
+}
+
+export interface RunSave {
+  seed: number;
+  island: string;
+  state: SimState;
+  rng: RngState;
+  charges: number;
+  echoes: Echo[];
 }
 
 export interface RippleSave {
-  current: number;
-  letters: Record<string, LetterRecord>;
+  meta: MetaSave;
+  /** The run in progress, or null between runs. */
+  run: RunSave | null;
 }
 
 export const SAVE_KEY = "ripple/save";
 
+export function emptyMeta(): MetaSave {
+  return { chrono: 0, upgrades: {}, bestLegacy: 0, runs: 0, muted: false, tutorialDone: false };
+}
+
 export function emptySave(): RippleSave {
-  return { current: 0, letters: {} };
+  return { meta: emptyMeta(), run: null };
+}
+
+function isNumber(v: unknown): v is number {
+  return typeof v === "number" && Number.isFinite(v);
+}
+
+function isMeta(v: unknown): v is MetaSave {
+  if (typeof v !== "object" || v === null) return false;
+  const m = v as Record<string, unknown>;
+  if (!isNumber(m.chrono) || m.chrono < 0 || !isNumber(m.bestLegacy) || !isNumber(m.runs)) return false;
+  if (typeof m.muted !== "boolean" || typeof m.tutorialDone !== "boolean") return false;
+  if (typeof m.upgrades !== "object" || m.upgrades === null || Array.isArray(m.upgrades)) return false;
+  return Object.values(m.upgrades as Record<string, unknown>).every((l) => Number.isInteger(l) && (l as number) >= 0);
+}
+
+function isRun(v: unknown): v is RunSave {
+  if (typeof v !== "object" || v === null) return false;
+  const r = v as Record<string, unknown>;
+  if (!isNumber(r.seed) || typeof r.island !== "string" || !isNumber(r.charges) || !Array.isArray(r.echoes)) return false;
+  if (typeof r.rng !== "object" || r.rng === null) return false;
+  const s = r.state as Record<string, unknown> | null;
+  return typeof s === "object" && s !== null && isNumber(s.tick) && Array.isArray(s.villagers) && Array.isArray(s.buildings) && Array.isArray(s.treeState);
 }
 
 export function isRippleSave(data: unknown): data is RippleSave {
   if (typeof data !== "object" || data === null) return false;
   const d = data as Record<string, unknown>;
-  if (!Number.isInteger(d.current) || (d.current as number) < 0) return false;
-  if (typeof d.letters !== "object" || d.letters === null || Array.isArray(d.letters)) return false;
-  return Object.values(d.letters as Record<string, unknown>).every((r) => {
-    if (typeof r !== "object" || r === null) return false;
-    const rec = r as Record<string, unknown>;
-    return Number.isInteger(rec.nudges) && Number.isInteger(rec.stars);
-  });
+  return isMeta(d.meta) && (d.run === null || isRun(d.run));
 }
 
 export const saveMigrator = createMigrator<RippleSave>({
-  currentVersion: 1,
-  migrations: {},
+  currentVersion: 2,
+  migrations: {
+    // The letter puzzle had nothing that carries over; players start the village fresh.
+    2: () => emptySave(),
+  },
   validate: isRippleSave,
 });

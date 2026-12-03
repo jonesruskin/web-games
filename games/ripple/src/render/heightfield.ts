@@ -1,6 +1,6 @@
 import { Vector3, CatmullRomCurve3 } from "three";
 import { Terrain } from "../sim/types";
-import type { Island } from "../sim/world";
+import type { Island } from "../sim/island";
 import { tileCenter } from "./layout";
 import { fbm, ridged } from "./noise2";
 

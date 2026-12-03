@@ -2,6 +2,19 @@
 
 Newest first.
 
+## R1 — rebuild as a time-travel village builder (2026-12-03)
+
+- Replaced the one-nudge diorama (M0) after the owner's playtest. Ripple is now a live village
+  builder: visible villagers who walk, chop, plant, farm, fish and haul; individual trees that fall
+  and leave stumps; construction on scaffolds; 10 buildings in 2 eras; winters and floods.
+- Time travel as the core verb: foresight marks and flood glow, rewind 5/10/25 years with yearly
+  snapshots, ghost echoes of the erased timeline, letters that fade and return.
+- 19 letters from the future (3 tutorial), legacy score, Chrono workshop with 6 upgrades.
+- Web Audio synthesised sound, speed controls and shortcuts, save v2 (meta progress and the run in
+  progress).
+- New `tools/balance` bot harness (replaces the solver) and bot pacing tests; new unit and
+  Playwright play-through tests. Removed the history precompute, commissions, ledger and reveal.
+
 ## M0 — foundations and first playable (2026-12-03)
 
 - Pure, deterministic island simulation (forests, beavers and dams, floods, settlers, firewood,

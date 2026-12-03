@@ -1,49 +1,55 @@
 # Ripple
 
-A butterfly-effect diorama for the CrazyGames web portal. A citizen of 2100 writes to you; you
-rewind their island to 1900, place one small nudge (plant a seed, roll a boulder) and watch the
-century replay in five seconds. Their family must still exist at the end, or they were never born.
+A time-travel village builder for the CrazyGames web portal. Found a village in 1900 and guide it
+to 2100; when disaster comes, rewind time (spend a Chrono charge) and do it better. The run's legacy
+becomes Chrono energy that buys permanent upgrades for the next run.
 
 **The design document is the source of truth: `docs/GDD.md`.** If code and GDD disagree, the GDD
 wins. If the GDD is unclear, ask the owner. Read the root `CLAUDE.md` too.
 
 ## How we work
 
-- One milestone at a time (GDD Section 13: M0 → M5). Don't start the next until the owner has
+- One milestone at a time (GDD Section 13: R1 → R4; M0 was the abandoned first design). Don't start the next until the owner has
   playtested the current one and said go.
-- Each milestone has `docs/milestones/M<n>.md`: plan first, then what was built, deviations, known
+- Each milestone has `docs/milestones/R<n>.md`: plan first, then what was built, deviations, known
   issues and exact playtest steps. Keep `docs/CHANGELOG.md`, newest first.
 
 ## Folder layout
 
 ```
-src/sim/        pure rules: island, nature, people, buildings, nudges, history precompute. No DOM.
-src/content/    balance.ts (every number), islands, commissions, locale/en.json
-src/render/     three.js diorama: heightfield terrain, water, sky, instanced props
-src/ui/         Preact HUD and the Game controller (modes, reveal, results)
-src/platform/   boot + save schema, glue to packages/platform
-tools/solver/   brute-force commission solver: `npx tsx tools/solver/cli.ts [id|all] [yearStep]`
+src/sim/        pure live sim: island, state, world (villagers, trees, buildings, winters, floods),
+                commands (build/demolish/suggestSite), quests, legacy, sim.ts (ticks, snapshots,
+                rewind, echoes). No DOM.
+src/content/    balance.ts (every number), buildings, quests, upgrades, islands, locale/en.json
+src/render/     three.js diorama: heightfield terrain painted from live state, water, sky, props,
+                villagers, scaffolds, echoes, flood pools
+src/ui/         Preact HUD (App.tsx) and the Game controller (game.ts: time, menus, rewind, meta)
+src/audio/      synth.ts: every sound synthesised with Web Audio
+src/platform/   boot + save schema (v2), glue to packages/platform
+tools/balance/  headless bots (steady, greedy, rewinder): `pnpm --filter ripple balance --players 30`
+                writes tools/balance/out/report.html
 tools/assets/   fetch_textures.py: downloads the CC0 Poly Haven textures into public/textures
-tests/unit      Vitest; tests/screenshots: Playwright at 800×450, 1080×607, 1920×1080
+tests/unit      Vitest; tests/screenshots: Playwright at 800×450, 1080×607, 1920×1080 + play-through
 ```
 
 ## Hard rules
 
 1. **The simulation is pure and deterministic.** `src/sim/` never imports render, ui, platform or
-   browser APIs (ESLint enforces it). Randomness is `noise(seed, year, tile, channel)`, a stateless
-   hash, so a nudge only changes dice rolls it actually touches.
-2. **History is precomputed.** `computeHistory` runs all 201 years (~4 ms) into snapshots; scrubbing
-   and the reveal only read snapshots. Nudges at year Y apply after `stepYear(Y)`, before the
-   snapshot is recorded, so the player changes what they saw.
-3. **Every number lives in `src/content/balance.ts`** (no-magic-numbers is on for `src/sim/`).
-4. **All player-facing text goes through `src/content/locale/en.json`.**
-5. **Every commission is checked by the solver**: not complete untouched, solvable at par. Add its
-   known solution to `tests/unit/commissions.test.ts`.
-6. **Art is realistic, made in code plus CC0 textures** (GDD Section 8). Never show the hex grid
-   except as the selection ring. Record every texture in `CREDITS.md` and `SOURCES.json`.
-7. **Rendering cost:** props are re-placed only when the shown moment changes; the scene lowers its
+   browser APIs (ESLint enforces it). All randomness comes from the run's seeded `Rng`; same seed
+   and same commands at the same ticks give the same state.
+2. **Rewind = restore a yearly snapshot plus the RNG state.** Charges and echoes live outside the
+   snapshot. Never add sim state that a snapshot does not capture.
+3. **Every visible change has a cause.** Trees appear only when seeded or planted and vanish only
+   when felled or flooded (unit-tested). Rendering only interpolates sim state; it never invents it.
+4. **Every number lives in `src/content/balance.ts`** (no-magic-numbers is on for `src/sim/`).
+5. **All player-facing text goes through `src/content/locale/en.json`** (a test checks coverage).
+6. **Pacing is checked by the balance bots** (`tests/unit/balance.test.ts`). Run the harness after
+   any balance or rule change and record the numbers in the milestone doc.
+7. **Art is realistic, made in code plus CC0 textures** (GDD Section 10). Never show the hex grid
+   except as the selection glow. Record every texture in `CREDITS.md` and `SOURCES.json`.
+8. **Rendering cost:** instanced kits, no per-frame allocations in hot loops; the scene lowers its
    pixel ratio on slow GPUs (`?hq` turns that off for screenshots).
-8. The game must be served over http (textures don't load from `file://`). CrazyGames does this.
+9. The game must be served over http (textures don't load from `file://`). CrazyGames does this.
 
 ## Testing
 

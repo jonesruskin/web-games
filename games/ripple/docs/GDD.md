@@ -1,152 +1,195 @@
 # Ripple: Game Design Document
 
-Working title: **Ripple** (trademark check in M5). Second game of the studio, first of three
-time-travel games (then Epoch Dash, then Afterimage Arena).
+Working title: **Ripple** (trademark check in R4). The studio's second game and the first of three
+time-travel games; Epoch Dash and Afterimage Arena follow.
+
+> **Rebuilt after the M0 playtest.** M0 had the player place one nudge per letter and watch, which
+> was a one-move toy whose causes stayed invisible. The owner rejected it. The rebuild keeps the
+> realistic island and the time-travel premise and replaces the game itself. Milestones are now
+> R1–R4 (Section 13).
 
 ## 1. Pitch
 
-*A tiny island town, a dial covering 200 years, and one small nudge. Rewind to 1900, plant a
-single seed, and watch a century unfold in five seconds.*
+*Found a village in 1900 and guide it to 2100. When disaster comes, rewind time and do it better.
+The future you build pays for the past.*
 
-Most time-travel games on the web are "record a clone and replay it" puzzles, or "time moves when
-you move" shooters. None lets you **see the butterfly effect**: change one small thing in the past
-and watch a whole century rearrange itself because of it. Ripple is built around that moment.
+A hands-on, cozy-strategic **time-travel village builder with a roguelite meta loop**. Builders and
+tycoons hold players for long sessions on CrazyGames. Our twist is that time is a resource you
+can spend.
+
+- **Foresight:** you see disasters coming.
+- **Rewind:** you undo the decade that went wrong.
+- **Echoes:** ghost outlines show the timeline you erased.
 
 ## 2. Platform requirements (CrazyGames, studio rules)
 
-- Gameplay starts immediately: the first letter is open and the island is on screen at load.
-- Readable at 800×450 and 1080×607 (text at least 14 px, tap targets at least 44 px at 800×450).
-- Same behaviour at 60, 144 and 165 Hz: the reveal runs on `FixedStepClock`; the simulation does not
-  depend on frame time at all (it is precomputed).
-- PEGI 12: no violence. People leave, families sail on, houses fall to ruin. Nobody dies on screen.
-- English required. Ads never interrupt play (Section 12). SDK only through `packages/platform`.
+- **Gameplay starts immediately.** The village's dock and the first letter are on screen at load,
+  and the tutorial pill points at the first plot to tap.
+- **Readable at 800×450 and 1080×607:** text at least 14 px, tap targets at least 44 px.
+  Playwright checks this.
+- **Same at 60, 144 and 165 Hz.** The sim runs at a fixed 10 ticks per second. Rendering only
+  interpolates between ticks, and a long frame stall is capped (`maxFrameSeconds`).
+- **PEGI 12, no violence.** Families leave on a boat; floods ruin buildings; nobody dies on screen.
+- **English required. Ads never interrupt play.** The SDK is called only through
+  `packages/platform`. We report gameplay start and stop around pauses and the end screen, and send
+  `happytime` on an era-up.
 
 ## 3. Tone
 
-Wondrous, quiet, a little funny. You are the island's unseen Keeper of Years. The island looks
-**as real as possible**: a sculpted island in a living sea, under a physical sky, like a drone shot
-of a real Atlantic islet. Wonder comes from realism plus time-lapse, not from cartoon styling.
+Cozy, quiet and wondrous. The island looks **as real as possible**: a sculpted heightfield, CC0
+scanned textures, a shader sea and a physical sky. The tiny villagers are the life of the picture.
+The hex grid is never drawn; only the selected plot glows.
 
-## 4. Core loop (90 s to 4 min per letter)
+## 4. Moment to moment
 
-1. **A letter arrives from 2100.** "The Hales landed here in 1903. They ran out of firewood and left,
-   so I was never born. Give them a reason to stay?"
-2. **Watch the untouched century.** Drag the time dial 1900 ↔ 2100; the island rewinds and replays
-   live: forests spread and are felled, settlers land, fields and a mill appear, floods ruin houses.
-3. **Nudge.** Pick a year, tap a place, spend a charge. M0 verbs: **Plant** (a seed on open meadow)
-   and **Move** (roll a boulder one tile; into the river it makes a dam and a pond). Later: Gift,
-   Whisper, Rain (M1).
-4. **Fast-forward.** A five-second time-lapse from the nudge to 2100. A golden ripple spreads from
-   each changed tile as it changes. The letter writer's portrait flickers "Rewriting history…".
-5. **The ledger.** A short chain of dated moments tells *why*: "1905 You plant a seed → 1911 Your
-   seedling is a grown tree → 1967 The dam is never built → 1983 A mill is built → 2100 The Hale
-   family is still here."
-6. **Stars.** ★ letter answered; ★★ at or under par nudges. (★★★ hidden bonus wish: M3.)
+- **Time runs live.** One year lasts 40 ticks, which is 4 s at 1×. Speeds are pause, 1×, 2× and
+  4× (keys Space, 1, 2, 3). Winter settles at tick 36 of each year.
+- **Tap a plot to build.** The build menu shows cost or the reason a building can't go there, and
+  closes at the edges of the bars.
+- **Construction is visible.** A placed building starts as a scaffold. Villagers haul its materials
+  there and then work on it, and it rises with progress.
+- **Villagers are visible.** They walk BFS paths and do every job on screen:
+  - woodcutters fell a *specific* tree, which topples and leaves a stump, then carry the log home;
+  - foresters plant saplings that grow smoothly;
+  - farmers work fields, fishers fish;
+  - jobless adults forage berries or deadwood;
+  - well-walked ground wears into footpaths.
+- **Every change in the world has a visible cause.** Trees appear only when they seed or are
+  planted, and vanish only when felled or flooded. A unit test enforces this.
+- **Status badges** explain stalls: "No trees", "No workers", "No room". Chips in the top bar show
+  idle villagers, free beds and the coming winter's needs.
 
-Undo and Start over are free and instant, so "one more try" has no dead time.
+## 5. Economy
 
-### Signature twist: the writer must still exist
+- **Resources:** wood, food and stone. Stone comes in the Village era.
+- **Population:**
+  - Houses hold 4 people. Families have children, and children grow into workers.
+  - When there are free beds and people are happy, a newcomer family arrives at the dock.
+- **Winter** takes food per person and firewood per lived-in house; *harsh winters* double both.
+- **Happiness:** a hungry, cold or homeless winter costs happiness. Below the threshold, the
+  hungriest family leaves. Happiness then resets to the threshold, so one bad winter costs one
+  family, not a cascade.
+- **Floods:** these land on fixed years per island (Thimble Isle: 1931, 1957, 1984, 2012, 2046,
+  2079). They ruin unprotected buildings within 1 tile of the river and drown trees there.
+  - Farms on the flood plain get a **silt bonus** (+50%), which is the temptation.
+  - A **levee** protects the river tiles near it.
 
-The person asking is a product of the timeline. Change too much and Ada Pell of 2100 is never born:
-her family is gone by 2100 and the letter fails, however well the wishes are met. Later letters
-build on this: two writers with opposite wishes, an ancestor you must protect.
+### Buildings (R1: 10 plus the dock)
 
-## 5. The reveal and the ledger
-
-- **Reveal**: duration = 5 s × (span / 200 years), at least 1.5 s; smoothstep easing so the start
-  and the end linger. A long frame stall cannot skip it (`maxFrameSeconds`).
-- **Ripple glow**: each tile glows gold for 14 years from the first year it differs from the
-  untouched history (`firstDivergence`), plus an expanding ring from the nudge itself.
-- **Ledger**: the difference between the moments of the untouched and the new history. Moments are
-  recorded events (plant, move, dam, arrive, sail on, mill, bakery) plus derived ones (a family's
-  last household leaves; a seedling grows up; the writer's family is here in 2100). A new and a lost
-  moment of the same kind within 3 years are the same moment moved, and are dropped. At most 6
-  lines, the writer's family and landmarks first, always including the nudges and the outcome.
-
-## 6. The island and its simulation
-
-A hex island (13×11, odd-r offset) of meadow, forest, rock, sand, a river from a spring to the sea,
-and a dock. One step = one year, 1900 to 2100. The whole history is precomputed (about 4 ms).
-
-Each year, in order:
-1. **Floods** (fixed years per island): every house, farm, mill and bakery next to the river below the
-   lowest dam becomes a ruin; flooded-out households rebuild near the dock or leave.
-2. **Nature**: open meadow next to mature forest sprouts trees (4% with one mature neighbour, 12% with
-   two or more); rare wild seeds elsewhere (0.6%); trees age; ruins crumble after 6 years.
-3. **Beavers**: a river tile with 3 or more mature forest neighbours for 4 years gets a dam, which backs
-   the river up into a pond and protects everything downstream from floods.
-4. **People**: arriving families settle near the dock if there is a meadow with wood in range, or
-   sail on. Every 10 years each household needs a mature tree within 3 tiles for firewood, or
-   leaves and its house falls to ruin. Grown children (every 26 years) found households nearby.
-5. **Buildings**: 2+ houses make farms; 3+ farms and wood make a mill; 5+ houses near a mill make a
-   bakery. Each building costs trees, so the town eats its forest.
-
-All randomness is a stateless hash `noise(seed, year, tile, channel)`, so a nudge changes only the
-dice it actually touches. That keeps cause and effect readable and learnable.
-
-## 7. Commissions (letters)
-
-A commission is: island, writer (name and family), wishes (forest, building, family, households),
-charges, par and allowed verbs. Judged in 2100: writer's family present and every wish met. M0 has
-three on Thimble Isle, from easy to hard (checked by the solver):
-
-| Letter | Wish | Charges / par | Idea |
+| Era | Building | Cost | Does |
 | --- | --- | --- | --- |
-| Otto Hale | the Hales stay | 1 / 1 | plant a seed near their house so they never run out of firewood |
-| Ida Tamsin | a mill, and the Tamsins exist | 2 / 1 | a forest early on gives the town wood for a mill and room for the Tamsins |
-| Ada Pell | 6 households, and the Pells exist | 2 / 1 | grow the town without crowding out the Pells' landing |
+| Settlement | House | 10 wood | 4 beds |
+| | Woodcutter | 8 wood | 2 workers fell trees nearby for logs |
+| | Forester | 8 wood | Plants saplings nearby |
+| | Farm | 6 wood | 2 farmers; silt bonus on the flood plain |
+| | Fisher's hut | 8 wood | Shore only; 2 fishers |
+| | Storehouse | 16 wood | Raises storage limits |
+| | Levee | 12 wood | River only; stops floods nearby |
+| Village | Quarry | 12 wood | Rock only; stone |
+| | Windmill | 20 wood, 10 stone | Boosts farm food |
+| | Well | 4 wood, 8 stone | Happiness |
 
-## 8. Art direction: realistic 3D
+**The Village era** opens at 14 people and 4 houses. It plays a fanfare, shows a banner, unlocks
+buildings and sends a `happytime`.
 
-- **Terrain**: one continuous sculpted heightfield (no visible tiles). Tiles set target heights that
-  are blended with Gaussian falloff, then fractal noise, ridged rock crags and a river channel carved
-  along a smooth spline. A splat shader mixes CC0 scanned grass, sand, rock, soil and forest-floor
-  textures by height, slope and land use. A live overlay paints farmland, forest floor, trodden
-  paths and the ripple glow.
-- **Water**: a custom shader with travelling waves, a fresnel sky reflection, sun glints, depth colour
-  from a baked depth map, and surf that laps at the shore; a flowing river ribbon; ponds behind dams.
-- **Sky and light**: a physical sky model also used as the environment light; a warm shadow-casting
-  sun; ACES tone mapping; distance fog.
-- **Life**: instanced fir trees with alpha needle cards that sway in the wind; grass tufts and wild
-  flowers; wheat fields; plaster cottages with clay or thatch roofs; a windmill whose sails turn; a
-  bakery; a pier; ruins; stumps where trees were felled; beaver dams; chimney smoke.
-- **Grid**: never visible, except the soft selection ring around a tapped tile.
-- **Budget**: initial download under 5 MB (M0: 3.3 MB, mostly 512 px JPEG textures). Resolution adapts
-  on slow GPUs.
+## 6. Time travel is the core verb
 
-## 9. Controls and layout
+- **Foresight:**
+  - The timeline shows disaster marks (floods and harsh winters) up to 15 years ahead. Marks
+    further out show as "?". The *Far sight* upgrade extends the range.
+  - Two years before a flood, the threatened tiles glow blue on the island.
+- **Rewind:**
+  - The sim keeps a snapshot every year. A **Chrono charge** rewinds 5, 10 or 25 years by
+    restoring the snapshot and the RNG state, so a deterministic sim replays the same past.
+  - Each run starts with 1 charge; flood letters and the *Pocket watch* upgrade give more.
+  - When a flood ruins buildings or a family leaves, the rewind button nudges the player.
+- **Echoes:** after a rewind, ghost outlines show buildings from the erased timeline.
+- **Letters that fail fade, and come back after a rewind.** Changing the past revives them.
 
-Mouse or touch. Drag to orbit and tilt (limited), wheel or pinch to zoom. Tap the island to open the
-nudge menu beside the tapped place. The time dial runs along the bottom with flood marks and nudge
-pins, and a big Fast-forward / Watch button. The letter card sits top-left; the island is framed
-beside it so nothing hides under the HUD. Sizes tested: 800×450, 1080×607, 1920×1080.
+## 7. Letters from the future (quests)
 
-## 10. Tools
+There are 19 letters, 3 active at a time, written by named descendants: Otto Hale, Mae Orr and
+others. Goals:
 
-- **Solver** (`tools/solver`): tries every allowed nudge (in year steps) for a letter and reports the
-  solutions and the share of nudges that solve it (difficulty). Unit tests keep every letter
-  unsolved untouched and solvable at par.
-- **Texture fetcher** (`tools/assets/fetch_textures.py`): downloads the CC0 textures and records their
-  sources.
+- build N of a building;
+- reach N people;
+- reach the Village era;
+- keep the island *flood-safe* through a flood year;
+- keep the *Hale family* on the island to 2000, and then to 2100.
 
-## 11. Retention (M3–M4)
+Each letter pays Chrono (1–8). Some also give a rewind charge. The first three letters are the
+tutorial (house, woodcutter, farm), with a pointer to a suggested plot.
 
-The Chronicle (a codex of about 60 cause → effect links to discover); the Daily Island (seeded, the
-same for everyone, fewest nudges, local streak); the Garden of Years (sandbox with unlimited nudges
-and rare Wonders that unlock island themes); an endless Commission Board generated from the rules.
+## 8. The run and the meta loop
 
-## 12. Monetisation (M4)
+- **End of the run.** It ends at 2100, when everyone has left, or when the player retires.
+  - **Legacy** = 10 × people + 4 × buildings + 25 × families + 30 × letters, + 100 for reaching
+    2100.
+  - **Chrono** = legacy ÷ 25 + the Chrono that letters paid.
+- **The Chrono workshop:** 6 permanent upgrades, 707 Chrono in total, about 5 good runs.
 
-Rewarded ads only when the player asks: *Glimpse* (preview a nudge's outcome) and *Extra charge*.
-One midgame ad, only between islands, never in the first 3 minutes, never back to back; sound and
-reveal pause during the ad.
+  | Upgrade | Effect | Costs |
+  | --- | --- | --- |
+  | Pocket watch | +1 rewind per run | 20 / 50 / 100 |
+  | Better supplies | +15 starting wood and food | 12 / 30 / 70 |
+  | Quick feet | Villagers walk 15% faster | 15 / 40 / 80 |
+  | Far sight | +15 years of foresight | 25 / 60 |
+  | Green thumb | Trees +25%, farms +15% | 15 / 40 / 80 |
+  | Welcoming shores | More newcomers | 20 / 50 |
+
+- **Save v2** holds meta progress (Chrono, upgrades, best legacy, runs, mute, tutorial) and the
+  run in progress. A v1 save migrates to an empty v2 save.
+
+## 9. Pacing targets (checked by `tools/balance`)
+
+| Moment | Target | R1 bot result (30 runs, p50) |
+| --- | --- | --- |
+| First house | < 1 min | ~6 s (bots tap instantly) |
+| Village era | ≤ 5 min (CI limit) | 1.3 min |
+| 20 villagers | 3 min | 2.4 min |
+| Run reaches 2100 (steady bot) | almost always | 100% |
+| Greedy flood-plain play loses more to floods | yes | yes |
+| Chrono per finished run | 40–250 | ~134 |
+
+A full run lasts about 13 minutes at 1×. The CrazyGames launch benchmark is 10+ minutes average
+playtime.
+
+## 10. Art
+
+Everything is made in code plus CC0 Poly Haven textures (see `CREDITS.md`). The R1 additions:
+
+- villagers in family colours, with carried logs, sacks and stones;
+- scaffolds, stumps and falling trees;
+- footpaths from wear, forest floor under live trees, and farmland;
+- flood pools, the blue foresight glow, translucent echoes;
+- a desaturating "rewinding" filter.
+
+## 11. Audio
+
+All synthesised with Web Audio in `src/audio/synth.ts`:
+
+- chops and hammering, coins and harvests;
+- chimes when a building is finished or a letter is answered;
+- the era fanfare, a flood rush, a winter wind;
+- a tape-rewind sweep.
+
+Each sound has a minimum gap, so busy villages don't roar.
+
+## 12. Monetisation (R3)
+
+- Rewarded ads: an extra rewind charge, and double Chrono at the end of a run.
+- One midgame ad between runs only, never during play.
+- Nothing in R1.
 
 ## 13. Milestones
 
-- **M0** (this): foundations, minimal sim, dial, Plant and Move, reveal, ledger, 3 letters, realistic
-  renderer, tests.
-- **M1**: full system web (bees and orchards, storms, trades and children's dreams), all 5 verbs.
-- **M2**: juice: camera swoop on reveal, causality thread animation, synthesised audio, seasons.
-- **M3**: campaign of 5 islands × 6 letters, the Chronicle, three-star bonus wishes.
-- **M4**: Daily Island, Garden of Years and Wonders, rewarded and midgame ads.
-- **M5**: polish, trademark check, full CrazyGames compliance pass.
+- **R1, the core loop (this build):** the live sim, 10 buildings in 2 eras, winters and floods,
+  foresight, rewind and echoes, letters, speeds, sound, legacy and 6 upgrades, save v2, the balance
+  bots, tests.
+- **R2, depth:**
+  - Town and City eras, about 16 buildings, production chains (wheat → mill → bakery, tools);
+  - storms, blight and fire;
+  - the Chronicle codex, about 15 upgrades.
+- **R3, retention:** more islands, a daily seeded island, achievements, rewarded ads.
+- **R4, polish and compliance:** a juice pass, low-end performance, the thumbnail, the trademark
+  check.

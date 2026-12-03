@@ -1,19 +1,29 @@
 import { describe, expect, it } from "vitest";
-import { emptySave, isRippleSave, saveMigrator } from "../../src/platform/save-schema";
+import { THIMBLE } from "../../src/content/islands";
+import { BASE_MODS } from "../../src/content/upgrades";
+import { emptySave, isRippleSave, saveMigrator, type RippleSave } from "../../src/platform/save-schema";
+import { parseIsland } from "../../src/sim/island";
+import { Sim } from "../../src/sim/sim";
 
 describe("save schema", () => {
-  it("accepts an empty save and a played one", () => {
+  it("accepts an empty save and one with a run in progress", () => {
     expect(isRippleSave(emptySave())).toBe(true);
-    expect(isRippleSave({ current: 2, letters: { "thimble-hale": { nudges: 1, stars: 2 } } })).toBe(true);
+    const sim = new Sim(parseIsland(THIMBLE), BASE_MODS, 7);
+    for (let i = 0; i < 100; i++) sim.step();
+    const save: RippleSave = { ...emptySave(), run: { seed: 7, island: "thimble", ...sim.serialize(), echoes: [] } };
+    expect(isRippleSave(JSON.parse(JSON.stringify(save)))).toBe(true);
   });
 
   it("rejects broken data", () => {
-    for (const bad of [null, 3, { current: -1, letters: {} }, { current: 0, letters: [] }, { current: 0, letters: { a: { nudges: "1", stars: 1 } } }]) {
+    const meta = emptySave().meta;
+    for (const bad of [null, 3, { meta: { ...meta, chrono: -1 }, run: null }, { meta: { ...meta, upgrades: [] }, run: null }, { meta, run: { seed: 1 } }, { meta }]) {
       expect(isRippleSave(bad)).toBe(false);
     }
   });
 
-  it("is at version 1", () => {
-    expect(saveMigrator.currentVersion).toBe(1);
+  it("is at version 2 and turns an old letter-puzzle save into a fresh one", () => {
+    expect(saveMigrator.currentVersion).toBe(2);
+    const old = { version: 1, savedAt: 0, data: { current: 2, letters: { "thimble-hale": { nudges: 1, stars: 2 } } } };
+    expect(saveMigrator.migrate(old).data).toEqual(emptySave());
   });
 });

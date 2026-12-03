@@ -1,0 +1,89 @@
+import { BALANCE } from "../content/balance";
+import type { Island } from "./island";
+import { builtCount, familiesPresent, people, yearOf, type SimState } from "./state";
+import type { BuildingKind, Resource } from "./types";
+
+/** What a letter asks for (GDD Section 7). */
+export type QuestGoal =
+  | { readonly kind: "build"; readonly building: BuildingKind; readonly count: number }
+  | { readonly kind: "people"; readonly count: number }
+  | { readonly kind: "era"; readonly era: number }
+  | { readonly kind: "stock"; readonly resource: Resource; readonly amount: number }
+  /** No building lost to that year's flood. */
+  | { readonly kind: "floodSafe"; readonly year: number }
+  /** The writer's family is still on the island in that year. */
+  | { readonly kind: "family"; readonly family: string; readonly year: number };
+
+export interface QuestDef {
+  readonly id: string;
+  /** Who writes: a person and their family. */
+  readonly from: { readonly name: string; readonly family: string };
+  readonly goal: QuestGoal;
+  /** Chrono energy banked at the end of the run, and whether it also gives a rewind. */
+  readonly chrono: number;
+  readonly charge: boolean;
+}
+
+export interface QuestProgress {
+  readonly value: number;
+  readonly target: number;
+  readonly done: boolean;
+  /** Can no longer be met in this timeline (a rewind can still fix it). */
+  readonly failed: boolean;
+}
+
+export function questProgress(island: Island, state: SimState, q: QuestDef): QuestProgress {
+  const g = q.goal;
+  const year = yearOf(state);
+  switch (g.kind) {
+    case "build": {
+      const n = builtCount(state, g.building);
+      return { value: n, target: g.count, done: n >= g.count, failed: false };
+    }
+    case "people": {
+      const n = people(state);
+      return { value: n, target: g.count, done: n >= g.count, failed: false };
+    }
+    case "era":
+      return { value: state.era, target: g.era, done: state.era >= g.era, failed: false };
+    case "stock": {
+      const n = state.resources[g.resource];
+      return { value: n, target: g.amount, done: n >= g.amount, failed: false };
+    }
+    case "floodSafe": {
+      const losses = state.floodLosses[String(g.year)];
+      const past = losses !== undefined;
+      return { value: past ? losses : 0, target: 0, done: past && losses === 0, failed: past && losses > 0 };
+    }
+    case "family": {
+      const here = familiesPresent(state).includes(g.family);
+      return { value: year, target: g.year, done: here && year >= g.year, failed: !here && island.def.families.includes(g.family) && year > BALANCE.time.startYear };
+    }
+  }
+}
+
+/** The letters open now: the first few neither answered nor faded, in order. */
+export function activeQuests(island: Island, state: SimState, all: readonly QuestDef[]): QuestDef[] {
+  return all.filter((q) => !state.questsDone.includes(q.id) && !questProgress(island, state, q).failed).slice(0, BALANCE.quests.active);
+}
+
+/**
+ * Letters that faded: their writer's wish can no longer come true in this timeline (a flood took
+ * buildings, the family left). Rewinding to before it happened brings the letter back.
+ */
+export function fadedQuests(island: Island, state: SimState, all: readonly QuestDef[]): QuestDef[] {
+  return all.filter((q) => !state.questsDone.includes(q.id) && questProgress(island, state, q).failed);
+}
+
+/** Mark finished letters as answered. Returns the ids answered now. */
+export function checkQuests(island: Island, state: SimState, all: readonly QuestDef[]): string[] {
+  const answered: string[] = [];
+  for (const q of activeQuests(island, state, all)) {
+    if (!questProgress(island, state, q).done) continue;
+    state.questsDone.push(q.id);
+    state.questChrono += q.chrono;
+    state.events.push({ kind: "quest", id: q.id });
+    answered.push(q.id);
+  }
+  return answered;
+}

@@ -27,7 +27,7 @@ downloaded by `tools/assets/fetch_textures.py` at 512 px and recorded in
 
 ## Audio
 
-None yet (M2: Web Audio synthesis only).
+All sound is synthesised in code with the Web Audio API (`src/audio/synth.ts`). No audio files.
 
 ## Fonts
 

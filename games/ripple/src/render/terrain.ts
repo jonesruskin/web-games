@@ -5,15 +5,16 @@ import {
   Mesh,
   MeshStandardMaterial,
   PlaneGeometry,
+  Color,
   RGBAFormat,
   UnsignedByteType,
   Vector2,
   type IUniform,
 } from "three";
 import { BALANCE } from "../content/balance";
-import type { Snapshot } from "../sim/history";
-import { Building, Terrain } from "../sim/types";
-import type { Island } from "../sim/world";
+import type { Island } from "../sim/island";
+import { slotIndex, type SimState } from "../sim/state";
+import { TreeState } from "../sim/types";
 import type { Textures } from "./assets";
 import { HeightField, smoothstep } from "./heightfield";
 import { tileCenter } from "./layout";
@@ -115,6 +116,7 @@ export class TerrainMesh {
       uOvMin: { value: this.ovMin },
       uOvSize: { value: ovSize },
       uTime: { value: 0 },
+      uGlowColor: { value: new Color(0.25, 0.65, 1.0) },
     };
     const material = new MeshStandardMaterial({ color: 0xffffff, roughness: 0.95, metalness: 0 });
     material.onBeforeCompile = (shader) => {
@@ -141,67 +143,44 @@ export class TerrainMesh {
     if (u) u.value = t;
   }
 
-  /** Force the next paint to redraw (the history changed). */
+  /** Force the next paint to redraw. */
   invalidate(): void {
     this.lastKey = "";
   }
 
   /**
-   * Repaint the live overlay: fields, forest floor, trodden ground and paths, and the golden
-   * ripple glow. Blends year `a` into year `b` by `f`. Skips work when nothing changed.
+   * Repaint the live overlay from the world: fields, forest floor under living trees, trodden
+   * ground round buildings, footpaths worn where villagers actually walk, and the golden glow
+   * (`glow`, per tile) for hints and flood warnings. `key` says when anything changed.
    */
-  paint(a: Snapshot, b: Snapshot, f: number, glow: Float32Array | null, wave: { tile: number; t: number } | null): void {
-    // The glow and paths follow from the years shown, so the same years and blend mean the same paint.
-    const key = `${a.year}|${b.year}|${f.toFixed(2)}|${glow ? 1 : 0}|${wave ? wave.t.toFixed(3) : ""}`;
+  paint(state: SimState, glow: Float32Array | null, key: string): void {
     if (key === this.lastKey) return;
     this.lastKey = key;
     const { grid } = this.island;
-    const data = this.data;
-    data.fill(0);
-    const paints: Paint[] = [];
+    this.data.fill(0);
+    const byTile = new Map<number, SimState["buildings"][number]>();
+    for (const bld of state.buildings) byTile.set(bld.tile, bld);
     for (let i = 0; i < grid.size; i++) {
-      const pa = tilePaint(a, i);
-      const pb = tilePaint(b, i);
-      paints.push({ farm: pa.farm + (pb.farm - pa.farm) * f, forest: pa.forest + (pb.forest - pa.forest) * f, dirt: pa.dirt + (pb.dirt - pa.dirt) * f });
-    }
-    for (let i = 0; i < grid.size; i++) {
-      const p = paints[i];
-      if (!p) continue;
+      const p = tilePaint(state, i, byTile.get(i));
       const { x, z } = tileCenter(grid, i);
       if (p.farm > 0) this.disk(x, z, 0.98, 0, p.farm, 0.12, true);
       if (p.forest > 0) this.disk(x, z, 1.05, 1, p.forest, 0.5);
       if (p.dirt > 0) this.disk(x, z, 0.62, 2, p.dirt, 0.5);
       const g = glow?.[i] ?? 0;
-      if (g > 0) this.disk(x, z, 0.9, 3, g, 0.45);
+      if (g > 0) this.disk(x, z, 1.0, 3, g, 0.35, true);
     }
-    // Paths: every house is joined to the nearest other building (or the dock).
-    const cur = f < 0.5 ? a : b;
-    const built: number[] = [];
+    // Footpaths: worn tiles joined to worn neighbours, darker where more feet passed.
     for (let i = 0; i < grid.size; i++) {
-      const bld = cur.building[i];
-      if (bld !== undefined && bld !== Building.None && bld !== Building.Farm && bld !== Building.Ruin) built.push(i);
-    }
-    for (const i of built) {
-      if (cur.building[i] !== Building.House) continue;
-      let best = -1;
-      let bestD = Infinity;
-      for (const j of built) {
-        if (j === i) continue;
-        const dd = grid.distance(i, j);
-        if (dd < bestD) {
-          bestD = dd;
-          best = j;
-        }
+      const wi = pathStrength(state.wear[i] ?? 0);
+      if (wi <= 0) continue;
+      const p = tileCenter(grid, i);
+      for (const n of grid.neighbors[i] ?? []) {
+        if (n < i) continue;
+        const wn = pathStrength(state.wear[n] ?? 0);
+        if (wn <= 0) continue;
+        const q = tileCenter(grid, n);
+        this.line(p.x, p.z, q.x, q.z, PATH_WIDTH, 2, Math.min(wi, wn));
       }
-      if (best >= 0 && bestD <= 3) {
-        const p = tileCenter(grid, i);
-        const q = tileCenter(grid, best);
-        this.line(p.x, p.z, q.x, q.z, 0.16, 2, 0.75);
-      }
-    }
-    if (wave) {
-      const c = tileCenter(grid, wave.tile);
-      this.ring(c.x, c.z, 0.5 + wave.t * 9, 0.45, 3, 1 - wave.t);
     }
     this.overlay.needsUpdate = true;
   }
@@ -242,35 +221,41 @@ export class TerrainMesh {
       this.disk(x0 + (x1 - x0) * t + nx * wob, z0 + (z1 - z0) * t + nz * wob, width, ch, v, 0.7);
     }
   }
-
-  private ring(x: number, z: number, r: number, width: number, ch: number, v: number): void {
-    const [cx, cz] = this.texel(x, z);
-    const rt = r * TEXELS_PER_UNIT;
-    const wt = width * TEXELS_PER_UNIT;
-    for (let tz = Math.max(0, Math.floor(cz - rt - wt)); tz <= Math.min(this.oh - 1, Math.ceil(cz + rt + wt)); tz++) {
-      for (let tx = Math.max(0, Math.floor(cx - rt - wt)); tx <= Math.min(this.ow - 1, Math.ceil(cx + rt + wt)); tx++) {
-        const d = Math.abs(Math.hypot(tx - cx, tz - cz) - rt) / wt;
-        if (d > 2) continue;
-        const idx = (tz * this.ow + tx) * 4 + ch;
-        const val = Math.round(255 * v * Math.exp(-d * d * 2));
-        if (val > (this.data[idx] ?? 0)) this.data[idx] = val;
-      }
-    }
-  }
 }
 
-function tilePaint(s: Snapshot, i: number): Paint {
-  const b = s.building[i];
-  const t = s.terrain[i];
-  const forest = t === Terrain.Forest ? 0.35 + 0.65 * Math.min(1, (s.forestAge[i] ?? 0) / BALANCE.forest.matureAge) : 0;
-  const dirt = b === Building.House || b === Building.Mill || b === Building.Bakery || b === Building.Dock ? 0.85 : b === Building.Ruin ? 0.5 : t === Terrain.Pond ? 1 : 0;
-  return { farm: b === Building.Farm ? 1 : 0, forest, dirt };
+/** Wear below this leaves no visible path; at `PATH_FULL` the path is fully trodden. */
+const PATH_MIN = 3;
+const PATH_FULL = 18;
+const PATH_WIDTH = 0.17;
+const PATH_DARKNESS = 0.8;
+
+function pathStrength(wear: number): number {
+  return wear < PATH_MIN ? 0 : Math.min(1, (wear - PATH_MIN) / (PATH_FULL - PATH_MIN)) * PATH_DARKNESS;
+}
+
+function tilePaint(s: SimState, i: number, b: SimState["buildings"][number] | undefined): Paint {
+  let forest = 0;
+  const { slots, matureYears } = BALANCE.trees;
+  const grown = matureYears * BALANCE.time.ticksPerYear;
+  for (let k = 0; k < slots; k++) {
+    const idx = slotIndex(i, k);
+    const st = s.treeState[idx];
+    if (st === TreeState.Alive) forest += 0.3 + 0.7 * Math.min(1, (s.treeAge[idx] ?? 0) / grown);
+    else if (st === TreeState.Falling || st === TreeState.Stump) forest += 0.3;
+  }
+  forest = Math.min(1, forest / (slots * 0.75));
+  if (!b) return { farm: 0, forest, dirt: 0 };
+  if (b.ruin > 0) return { farm: 0, forest, dirt: 0.5 };
+  if (b.kind === "farm") return { farm: b.built ? 1 : 0.4, forest: 0, dirt: 0 };
+  if (b.kind === "levee") return { farm: 0, forest, dirt: 0.4 };
+  return { farm: 0, forest: 0, dirt: b.built ? 0.85 : 0.6 };
 }
 
 const TERRAIN_FRAGMENT_HEAD = /* glsl */ `
 uniform sampler2D tGrass, tGrassN, tSand, tSandN, tRock, tRockN, tSoil, tSoilN, tForest, tForestN, tOverlay;
 uniform vec2 uOvMin, uOvSize;
 uniform float uTime;
+uniform vec3 uGlowColor;
 varying vec4 vSplat;
 varying vec3 vWPos;
 varying vec3 vWNormal;
@@ -328,5 +313,6 @@ const TERRAIN_NORMAL = /* glsl */ `
 `;
 
 const TERRAIN_EMISSIVE = /* glsl */ `
-totalEmissiveRadiance += vec3(1.0, 0.72, 0.28) * gOv.a * (0.55 + 0.2 * sin(uTime * 3.5 + vWPos.x * 0.8));
+totalEmissiveRadiance += uGlowColor * gOv.a * (0.3 + 0.22 * sin(uTime * 3.0 + vWPos.x * 0.9 + vWPos.z * 0.6));
+diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.55, 0.75, 1.0), gOv.a * 0.45);
 `;

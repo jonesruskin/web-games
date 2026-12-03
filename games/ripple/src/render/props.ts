@@ -426,4 +426,185 @@ export function boulder(m: Materials, seed: number, radius = 0.36): Parts {
   return [[g, mat]];
 }
 
+// ---------------------------------------------------------------------------------------------
+// R1 village
+
+/** A small plank shed with a lean-to roof: the base of every workplace. */
+function shed(m: Materials, w: number, d: number, h: number): Parts {
+  const walls = box(w, h, d, 0.4, 0, h / 2 + 0.04, 0);
+  const footing = box(w + 0.03, 0.05, d + 0.03, 0.4, 0, 0.025, 0);
+  const roof = box(w + 0.1, 0.03, d + 0.12, 0.35);
+  roof.applyMatrix4(new Matrix4().makeRotationX(0.32));
+  roof.translate(0, h + 0.1, 0);
+  const door = box(0.1, 0.17, 0.02, 0.2, 0, 0.125, d / 2 + 0.006);
+  return [
+    [walls, m.wood],
+    [merge([roof, door]), m.darkWood],
+    [footing, m.stone],
+  ];
+}
+
+function logPile(n: number, x: number, z: number): BufferGeometry[] {
+  const logs: BufferGeometry[] = [];
+  let k = 0;
+  for (let row = 0; k < n; row++) {
+    for (let c = 0; c < 3 - row && k < n; c++, k++) {
+      const g = scaleUv(new CylinderGeometry(0.035, 0.035, 0.32, 7), 1, 2);
+      g.applyMatrix4(new Matrix4().makeRotationX(Math.PI / 2));
+      g.translate(x + (c - (2 - row) / 2) * 0.072, 0.035 + row * 0.062, z);
+      logs.push(g);
+    }
+  }
+  return logs;
+}
+
+/** Woodcutter's hut: a shed, a log pile and a chopping block. */
+export function woodcutterHut(m: Materials): Parts {
+  const base = shed(m, 0.4, 0.3, 0.26);
+  const block = scaleUv(new CylinderGeometry(0.06, 0.07, 0.1, 9), 1, 0.4);
+  block.translate(-0.3, 0.05, 0.2);
+  return [...base, [merge([...logPile(6, 0.33, 0.05), block]), m.bark]];
+}
+
+/** Forester's lodge: a shed with a fenced nursery bed (the saplings are drawn as trees). */
+export function foresterLodge(m: Materials): Parts {
+  const base = shed(m, 0.36, 0.28, 0.24);
+  const fence: BufferGeometry[] = [];
+  for (let k = 0; k < 5; k++) fence.push(box(0.02, 0.1, 0.02, 0.2, -0.05 + k * 0.1, 0.05, 0.36));
+  fence.push(box(0.44, 0.015, 0.015, 0.2, 0.15, 0.08, 0.36));
+  const bed = box(0.4, 0.02, 0.18, 0.3, 0.15, 0.01, 0.25);
+  return [...base, [merge(fence), m.darkWood], [bed, m.earth]];
+}
+
+/** Fisher's hut: a shed, a drying rack and a rowboat pulled up on the shore. */
+export function fisherHut(m: Materials): Parts {
+  const base = shed(m, 0.36, 0.3, 0.24);
+  const rack: BufferGeometry[] = [box(0.02, 0.2, 0.02, 0.2, 0.3, 0.1, -0.12), box(0.02, 0.2, 0.02, 0.2, 0.3, 0.1, 0.12), box(0.02, 0.02, 0.28, 0.2, 0.3, 0.2, 0)];
+  const hull = box(0.16, 0.07, 0.42, 0.25);
+  const hp = hull.getAttribute("position");
+  for (let i = 0; i < hp.count; i++) {
+    const z = hp.getZ(i);
+    hp.setX(i, hp.getX(i) * (1 - Math.pow(Math.abs(z) / 0.21, 2) * 0.85) * (hp.getY(i) < 0 ? 0.7 : 1));
+  }
+  hull.computeVertexNormals();
+  hull.applyMatrix4(new Matrix4().makeRotationY(0.5));
+  hull.translate(-0.25, 0.04, 0.32);
+  const net = box(0.005, 0.12, 0.24, 0.2, 0.3, 0.13, 0);
+  return [...base, [merge([...rack, hull]), m.darkWood], [net, m.cloth]];
+}
+
+/** Storehouse: a long barn on a stone base with wide doors. */
+export function storehouse(m: Materials): Parts {
+  const w = 0.78;
+  const d = 0.48;
+  const walls = box(w, 0.32, d, 0.5, 0, 0.22, 0);
+  const base = box(w + 0.04, 0.06, d + 0.04, 0.4, 0, 0.03, 0);
+  const roof = gable(w, d, 0.38, 0.6, 0.06, 0.04, 0.35);
+  const doors = box(0.22, 0.24, 0.02, 0.2, 0, 0.18, d / 2 + 0.006);
+  return [
+    [merge([walls, roof.tri]), m.wood],
+    [merge(roof.slabs), m.roof],
+    [base, m.stone],
+    [doors, m.darkWood],
+  ];
+}
+
+/** Levee: a stone-faced earth bank along the river (runs along X). */
+export function levee(m: Materials): Parts {
+  const bank = box(1.5, 0.16, 0.34, 0.6, 0, 0.08, 0);
+  const bp = bank.getAttribute("position");
+  for (let i = 0; i < bp.count; i++) if (bp.getY(i) > 0.1) bp.setZ(i, bp.getZ(i) * 0.45);
+  bank.computeVertexNormals();
+  const stones: BufferGeometry[] = [];
+  for (let k = 0; k < 10; k++) stones.push(box(0.13, 0.07, 0.05, 0.3, -0.68 + k * 0.15, 0.05, 0.16));
+  return [
+    [bank, m.earth],
+    [merge(stones), m.stone],
+  ];
+}
+
+/** Quarry: cut blocks stacked by a shear-legs crane on the rock. */
+export function quarry(m: Materials): Parts {
+  const blocks: BufferGeometry[] = [];
+  for (let k = 0; k < 5; k++) blocks.push(box(0.13, 0.09, 0.1, 0.3, -0.2 + (k % 3) * 0.15, 0.045 + Math.floor(k / 3) * 0.09, 0.2));
+  const legs: BufferGeometry[] = [];
+  for (const sx of [-1, 1]) {
+    const leg = box(0.025, 0.6, 0.025, 0.3, 0, 0.3, 0);
+    leg.applyMatrix4(new Matrix4().makeRotationZ(sx * 0.25));
+    leg.translate(0.15 + sx * 0.08, 0, -0.1);
+    legs.push(leg);
+  }
+  legs.push(box(0.02, 0.2, 0.005, 0.2, 0.15, 0.4, -0.1));
+  return [
+    [merge(blocks), m.stone],
+    [merge(legs), m.darkWood],
+  ];
+}
+
+/** Well: a round stone wall, two posts and a little roof. */
+export function well(m: Materials): Parts {
+  const wall = scaleUv(new CylinderGeometry(0.14, 0.15, 0.16, 14, 1, true), 2, 0.6);
+  wall.translate(0, 0.08, 0);
+  const posts = [box(0.025, 0.36, 0.025, 0.2, -0.13, 0.18, 0), box(0.025, 0.36, 0.025, 0.2, 0.13, 0.18, 0), box(0.3, 0.02, 0.02, 0.2, 0, 0.3, 0)];
+  const roof = gable(0.26, 0.24, 0.34, 0.7, 0.03, 0.02, 0.3);
+  return [
+    [wall, m.stone],
+    [merge(posts), m.darkWood],
+    [merge(roof.slabs), m.roof],
+  ];
+}
+
+/** Scaffolding round a building site: four poles and two rings of rails. */
+export function scaffold(m: Materials): Parts {
+  const parts: BufferGeometry[] = [];
+  const r = 0.36;
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) parts.push(box(0.022, 0.7, 0.022, 0.3, sx * r, 0.35, sz * r * 0.8));
+  for (const y of [0.25, 0.55]) {
+    parts.push(box(r * 2, 0.018, 0.018, 0.3, 0, y, r * 0.8), box(r * 2, 0.018, 0.018, 0.3, 0, y, -r * 0.8));
+    parts.push(box(0.018, 0.018, r * 1.6, 0.3, r, y, 0), box(0.018, 0.018, r * 1.6, 0.3, -r, y, 0));
+  }
+  return [[merge(parts), m.wood]];
+}
+
+/** A villager's body: a smock (tinted per family) with legs; the head is separate (skin). */
+export function villagerBody(m: Materials): Parts {
+  const smock = new CylinderGeometry(0.035, 0.055, 0.12, 8);
+  smock.translate(0, 0.11, 0);
+  const legs = [box(0.022, 0.06, 0.022, 0.2, -0.016, 0.03, 0), box(0.022, 0.06, 0.022, 0.2, 0.016, 0.03, 0)];
+  return [
+    [smock, m.tinted],
+    [merge(legs), m.darkWood],
+  ];
+}
+
+export function villagerHead(m: Materials): Parts {
+  const head = new IcosahedronGeometry(0.032, 1);
+  head.translate(0, 0.205, 0);
+  const hat = new CylinderGeometry(0.02, 0.05, 0.025, 10);
+  hat.translate(0, 0.235, 0);
+  return [
+    [head, m.skin],
+    [hat, m.thatch],
+  ];
+}
+
+/** What villagers carry: a log on the shoulder, a sack, or a stone block. */
+export function carriedLog(m: Materials): Parts {
+  const g = scaleUv(new CylinderGeometry(0.022, 0.022, 0.2, 6), 1, 1.5);
+  g.applyMatrix4(new Matrix4().makeRotationZ(Math.PI / 2 - 0.3));
+  g.translate(0, 0.19, -0.03);
+  return [[g, m.bark]];
+}
+
+export function carriedSack(m: Materials): Parts {
+  const g = new IcosahedronGeometry(0.04, 1);
+  g.scale(1, 1.2, 0.9);
+  g.translate(0, 0.17, -0.05);
+  return [[g, m.cloth]];
+}
+
+export function carriedStone(m: Materials): Parts {
+  return [[box(0.06, 0.045, 0.05, 0.2, 0, 0.17, -0.05), m.stone]];
+}
+
 export { paint };
