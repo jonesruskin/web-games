@@ -68,6 +68,12 @@ export interface Materials {
   readonly earth: MeshStandardMaterial;
   /** Echoes of buildings from an erased timeline. */
   readonly ghost: MeshBasicMaterial;
+  /** Polished brass (the orrery, the clock), a lamp that glows, a clock face, awning cloth (tinted). */
+  readonly brass: MeshStandardMaterial;
+  readonly lamp: MeshBasicMaterial;
+  readonly clockFace: MeshStandardMaterial;
+  /** Flames: additive, so fire glows over whatever is behind it. */
+  readonly flame: MeshBasicMaterial;
 }
 
 export function makeMaterials(tex: Textures): Materials {
@@ -107,5 +113,9 @@ export function makeMaterials(tex: Textures): Materials {
     skin: new MeshStandardMaterial({ color: 0xe9b48f, roughness: 0.7 }),
     earth: textured(tex.diff.soil, tex.nor.soil, 0xc9b49a, 0.97),
     ghost: new MeshBasicMaterial({ color: 0x8fe3ff, transparent: true, opacity: 0.32, depthWrite: false, blending: AdditiveBlending }),
+    brass: new MeshStandardMaterial({ color: 0xd0a648, roughness: 0.28, metalness: 0.9, envMapIntensity: 1.4 }),
+    lamp: new MeshBasicMaterial({ color: 0xfff1b0 }),
+    clockFace: new MeshStandardMaterial({ color: 0xf4efe2, roughness: 0.6 }),
+    flame: new MeshBasicMaterial({ color: 0xff8a2a, transparent: true, opacity: 0.85, depthWrite: false, blending: AdditiveBlending }),
   };
 }

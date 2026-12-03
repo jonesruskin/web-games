@@ -1,7 +1,7 @@
 import { BALANCE } from "../content/balance";
 import type { Island } from "./island";
-import { builtCount, familiesPresent, people, yearOf, type SimState } from "./state";
-import type { BuildingKind, Resource } from "./types";
+import { builtCount, familiesPresent, lossesOf, people, yearOf, type SimState } from "./state";
+import type { BuildingKind, Disaster, Resource } from "./types";
 
 /** What a letter asks for (GDD Section 7). */
 export type QuestGoal =
@@ -9,8 +9,8 @@ export type QuestGoal =
   | { readonly kind: "people"; readonly count: number }
   | { readonly kind: "era"; readonly era: number }
   | { readonly kind: "stock"; readonly resource: Resource; readonly amount: number }
-  /** No building lost to that year's flood. */
-  | { readonly kind: "floodSafe"; readonly year: number }
+  /** Nothing lost to that year's disaster. */
+  | { readonly kind: "safe"; readonly disaster: Disaster; readonly year: number }
   /** The writer's family is still on the island in that year. */
   | { readonly kind: "family"; readonly family: string; readonly year: number };
 
@@ -30,9 +30,26 @@ export interface QuestProgress {
   readonly done: boolean;
   /** Can no longer be met in this timeline (a rewind can still fix it). */
   readonly failed: boolean;
+  /** The writer's family left the island, so the writer is never born: the year they left. */
+  readonly erased?: number;
+}
+
+/** The year a family left the island for good in this timeline, if it did and is not back. */
+export function departedYear(state: SimState, family: string): number | undefined {
+  if (familiesPresent(state).includes(family)) return undefined;
+  for (const [year, fams] of Object.entries(state.departures)) if (fams.includes(family)) return Number(year);
+  return undefined;
 }
 
 export function questProgress(island: Island, state: SimState, q: QuestDef): QuestProgress {
+  const p = goalProgress(island, state, q);
+  if (p.done) return p;
+  // The paradox: if the writer's family has left the island, the writer is never born.
+  const gone = departedYear(state, q.from.family);
+  return gone === undefined ? p : { ...p, failed: true, erased: gone };
+}
+
+function goalProgress(island: Island, state: SimState, q: QuestDef): QuestProgress {
   const g = q.goal;
   const year = yearOf(state);
   switch (g.kind) {
@@ -50,8 +67,8 @@ export function questProgress(island: Island, state: SimState, q: QuestDef): Que
       const n = state.resources[g.resource];
       return { value: n, target: g.amount, done: n >= g.amount, failed: false };
     }
-    case "floodSafe": {
-      const losses = state.floodLosses[String(g.year)];
+    case "safe": {
+      const losses = lossesOf(state, g.disaster, g.year);
       const past = losses !== undefined;
       return { value: past ? losses : 0, target: 0, done: past && losses === 0, failed: past && losses > 0 };
     }

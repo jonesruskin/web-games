@@ -12,8 +12,8 @@ export const Terrain = {
 } as const;
 export type Terrain = (typeof Terrain)[keyof typeof Terrain];
 
-export type Resource = "wood" | "food" | "stone";
-export const RESOURCES: readonly Resource[] = ["wood", "food", "stone"];
+export type Resource = "wood" | "food" | "stone" | "tools" | "gold";
+export const RESOURCES: readonly Resource[] = ["wood", "food", "stone", "tools", "gold"];
 export type Resources = Record<Resource, number>;
 
 export type BuildingKind =
@@ -27,7 +27,23 @@ export type BuildingKind =
   | "levee"
   | "quarry"
   | "mill"
-  | "well";
+  | "well"
+  | "bakery"
+  | "workshop"
+  | "market"
+  | "school"
+  | "harbour"
+  | "seawall"
+  | "lighthouse"
+  | "clocktower"
+  | "wonder";
+
+/** Build-menu tabs. */
+export type BuildCategory = "living" | "food" | "industry" | "defence";
+
+/** Disasters that strike on fixed years of an island (seen ahead with foresight). */
+export type Disaster = "flood" | "storm" | "fire" | "blight";
+export const DISASTERS: readonly Disaster[] = ["flood", "storm", "fire", "blight"];
 
 /** Where a building may stand. */
 export type SiteRule = "land" | "shore" | "river" | "rock";
@@ -35,8 +51,11 @@ export type SiteRule = "land" | "shore" | "river" | "rock";
 /** Building content (src/content/buildings.ts). */
 export interface BuildingDef {
   readonly kind: BuildingKind;
-  /** 1 Settlement, 2 Village. */
+  /** 1 Settlement, 2 Village, 3 Town, 4 City. */
   readonly era: number;
+  readonly category: BuildCategory;
+  /** At most this many on the island (0: no limit). */
+  readonly limit: number;
   readonly cost: Readonly<Partial<Resources>>;
   /** Loads builders carry from the store to the site, then steps of building work. */
   readonly hauls: number;
@@ -65,6 +84,12 @@ export interface Building {
   growth: number;
   /** Years a ruin still stands (0 when not a ruin). */
   ruin: number;
+  /** House level: 1 cottage, 2 townhouse. */
+  level: number;
+  /** Steps a fire still burns here (0: not burning). */
+  fire: number;
+  /** Farm: blighted this year (no harvest until the new year). */
+  blight: boolean;
 }
 
 export type Phase = "idle" | "seek" | "go" | "act" | "deliver" | "leave";
@@ -98,6 +123,13 @@ export interface Flood {
   struck: boolean;
 }
 
+/** A storm lashing the coast this year. */
+export interface Storm {
+  readonly year: number;
+  timer: number;
+  struck: boolean;
+}
+
 export type SimEvent =
   | { kind: "built"; tile: number; building: BuildingKind }
   | { kind: "placed"; tile: number; building: BuildingKind }
@@ -106,6 +138,12 @@ export type SimEvent =
   | { kind: "gain"; tile: number; resource: Resource; amount: number }
   | { kind: "winter"; food: number; wood: number; shortFood: number; shortWood: number; harsh: boolean }
   | { kind: "flood"; year: number; losses: number }
+  | { kind: "storm"; year: number; losses: number }
+  | { kind: "fire"; year: number; tile: number }
+  | { kind: "fireOut"; year: number; losses: number }
+  | { kind: "fireStopped"; year: number }
+  | { kind: "blight"; year: number; losses: number }
+  | { kind: "upgraded"; tile: number }
   | { kind: "ruined"; tile: number; building: BuildingKind }
   | { kind: "arrive"; family: string }
   | { kind: "born"; family: string }
@@ -125,6 +163,13 @@ export interface RunMods {
   readonly startWood: number;
   readonly startFood: number;
   readonly arrival: number;
+  /** Construction speed, extra storage, winter needs (share), starting tools, market gold, extra well reach. */
+  readonly build: number;
+  readonly storage: number;
+  readonly hardy: number;
+  readonly startTools: number;
+  readonly trade: number;
+  readonly wellReach: number;
 }
 
 /** Island content: the map and its fixed future (floods, harsh winters, newcomer families). */
@@ -138,6 +183,9 @@ export interface IslandDef {
   readonly map: readonly string[];
   readonly floodYears: readonly number[];
   readonly harshWinters: readonly number[];
+  readonly stormYears: readonly number[];
+  readonly fireYears: readonly number[];
+  readonly blightYears: readonly number[];
   /** The founding family, then newcomers in order of arrival. */
   readonly families: readonly string[];
 }

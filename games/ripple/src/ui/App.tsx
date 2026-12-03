@@ -2,9 +2,10 @@ import type { Translate } from "@studio/platform";
 import type { JSX } from "preact";
 import { useEffect, useState } from "preact/hooks";
 import { BALANCE } from "../content/balance";
-import { BUILDINGS } from "../content/buildings";
+import { BUILD_TABS, BUILDINGS } from "../content/buildings";
+import { CHRONICLE } from "../content/chronicle";
 import { UPGRADES } from "../content/upgrades";
-import type { QuestDef } from "../sim/quests";
+import type { QuestDef, QuestProgress } from "../sim/quests";
 import type { BuildingKind, Resource } from "../sim/types";
 import type { Game, GameView, Letter, Menu } from "./game";
 import type { Store } from "./store";
@@ -20,10 +21,10 @@ interface Props {
   readonly t: Translate;
 }
 
-type IconName = Resource | "home" | "people" | "happy" | "idle" | "rewind" | "sound" | "muted" | "winter" | "flood" | "chrono";
+type IconName = Resource | "home" | "people" | "happy" | "idle" | "rewind" | "sound" | "muted" | "winter" | "flood" | "storm" | "fire" | "blight" | "chrono" | "book";
 
 /** Small hand-drawn icons (inline SVG, so they stay crisp at any size). */
-export function Icon({ name, size = 18 }: { name: IconName; size?: number }): JSX.Element {
+export function Icon({ name, size = 18 }: { name: IconName; size?: number }): JSX.Element | null {
   const common = { width: size, height: size, viewBox: "0 0 24 24", "aria-hidden": true, class: `icon icon-${name}` } as const;
   switch (name) {
     case "wood":
@@ -116,6 +117,50 @@ export function Icon({ name, size = 18 }: { name: IconName; size?: number }): JS
           <path d="M12 3c3 5 6 8 6 11a6 6 0 0 1-12 0c0-3 3-6 6-11z" fill="#6fb6ff" />
         </svg>
       );
+    case "tools":
+      return (
+        <svg {...common}>
+          <path d="M14.5 3.5a4.5 4.5 0 0 0-4.3 5.8L3.5 16a2 2 0 1 0 2.9 2.9l6.7-6.7a4.5 4.5 0 0 0 5.8-4.3l-2.6 2.6-2.4-.6-.6-2.4z" fill="#b9c3cc" stroke="#5d6a75" stroke-width="1.2" />
+        </svg>
+      );
+    case "gold":
+      return (
+        <svg {...common}>
+          <ellipse cx="12" cy="15" rx="8" ry="3.5" fill="#b8860b" />
+          <ellipse cx="12" cy="13" rx="8" ry="3.5" fill="#e8b923" />
+          <ellipse cx="12" cy="10" rx="6.5" ry="2.8" fill="#f6d55c" stroke="#b8860b" stroke-width="1" />
+        </svg>
+      );
+    case "storm":
+      return (
+        <svg {...common}>
+          <path d="M6 12a4 4 0 0 1 1-7.9A5 5 0 0 1 17 5a3.5 3.5 0 0 1 0 7z" fill="#9fb4c8" />
+          <path d="M12 11l-3 6h3l-2 5 6-8h-3l2-3z" fill="#ffe066" />
+        </svg>
+      );
+    case "fire":
+      return (
+        <svg {...common}>
+          <path d="M12 2c1 4 6 6 6 12a6 6 0 0 1-12 0c0-3 2-5 3-6 0 2 1 3 2 3 0-3-1-6 1-9z" fill="#ff7a2f" />
+          <path d="M12 12c1 2 3 3 3 5a3 3 0 0 1-6 0c0-1.5 1-2.5 3-5z" fill="#ffd166" />
+        </svg>
+      );
+    case "blight":
+      return (
+        <svg {...common}>
+          <path d="M12 21V9" stroke="#8a6d3b" stroke-width="2" />
+          <ellipse cx="9" cy="10" rx="2.4" ry="3.6" transform="rotate(-30 9 10)" fill="#a58a4a" />
+          <ellipse cx="15" cy="10" rx="2.4" ry="3.6" transform="rotate(30 15 10)" fill="#7c6a3a" />
+          <circle cx="17" cy="16" r="2" fill="#6b4f2a" />
+          <circle cx="7" cy="17" r="1.5" fill="#6b4f2a" />
+        </svg>
+      );
+    case "book":
+      return (
+        <svg {...common}>
+          <path d="M4 4h7a2 2 0 0 1 2 2v14a2 2 0 0 0-2-2H4zM20 4h-7a2 2 0 0 0-2 2v14a2 2 0 0 1 2-2h7z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" />
+        </svg>
+      );
     case "chrono":
       return (
         <svg {...common}>
@@ -123,6 +168,8 @@ export function Icon({ name, size = 18 }: { name: IconName; size?: number }): JS
           <path d="M12 6v6l4 3" stroke="#9fe8ff" stroke-width="2" fill="none" stroke-linecap="round" />
         </svg>
       );
+    default:
+      return null;
   }
 }
 
@@ -155,6 +202,8 @@ function TopBar({ t, v }: Props & { v: GameView }) {
         {chip("wood", `${v.resources.wood}`, t("res.wood"), v.resources.wood >= v.storage ? "full" : "")}
         {chip("food", `${v.resources.food}`, t("res.food"), v.resources.food >= v.storage ? "full" : "")}
         {v.era >= 2 || v.resources.stone > 0 ? chip("stone", `${v.resources.stone}`, t("res.stone")) : null}
+        {v.era >= 3 || v.resources.tools > 0 ? chip("tools", `${v.resources.tools}`, t("res.tools"), v.resources.tools > 0 ? "boost" : "") : null}
+        {v.era >= 3 || v.resources.gold > 0 ? chip("gold", `${v.resources.gold}`, t("res.gold")) : null}
         {chip("people", `${v.people}`, t("res.people"))}
         {chip("home", `${Math.min(v.people, v.beds)}/${v.beds}`, t("res.beds"), v.people >= v.beds ? "warn" : "")}
         {v.idle > 0 ? chip("idle", `${v.idle}`, t("res.idle"), "warn") : null}
@@ -184,6 +233,9 @@ function Controls({ game, t, v }: Props & { v: GameView }) {
           {sp === 0 ? "❚❚" : `${sp}×`}
         </button>
       ))}
+      <button class="icon-btn" aria-label={t("chronicle.title")} title={t("chronicle.title")} onClick={() => game.openChronicle(!v.chronicleOpen)} data-testid="chronicle-btn">
+        <Icon name="book" size={20} />
+      </button>
       <button class="icon-btn" aria-label={t(v.muted ? "button.unmute" : "button.mute")} onClick={() => game.toggleMute()}>
         <Icon name={v.muted ? "muted" : "sound"} size={20} />
       </button>
@@ -205,8 +257,8 @@ function questText(t: Translate, q: QuestDef): string {
       return t("quest.era", { era: t(`era.${g.era}`) });
     case "stock":
       return t("quest.stock", { amount: g.amount, resource: t(`res.${g.resource}`) });
-    case "floodSafe":
-      return t("quest.floodSafe", { year: g.year });
+    case "safe":
+      return t(`quest.safe.${g.disaster}`, { year: g.year });
     case "family":
       return t("quest.family", { family: t(`family.${g.family}`), year: g.year });
   }
@@ -214,16 +266,36 @@ function questText(t: Translate, q: QuestDef): string {
 
 function progressText(t: Translate, l: Letter): string {
   const g = l.def.goal;
-  if (g.kind === "floodSafe") return l.progress.failed ? t("letter.failed") : t("letter.waiting");
+  if (g.kind === "safe") return l.progress.failed ? t("letter.failed") : t("letter.waiting");
   if (g.kind === "family") return l.progress.done ? "✓" : t("letter.until", { year: g.year });
   if (g.kind === "era") return "";
   return `${Math.min(l.progress.value, l.progress.target)}/${l.progress.target}`;
 }
 
-function Letters({ t, v }: Props & { v: GameView }) {
+function fadedText(t: Translate, q: QuestDef, p: QuestProgress | undefined): string {
+  const who = { name: t(`person.${q.from.name}`), family: t(`family.${q.from.family}`) };
+  return p?.erased !== undefined ? t("letter.erased", { ...who, year: p.erased }) : t("letter.faded", who);
+}
+
+function EraGoal({ t, v }: Props & { v: GameView }) {
+  if (v.nextEra.length === 0) return null;
+  return (
+    <div class="era-goal" data-testid="era-goal">
+      <span class="eg-label">{t("eraGoal.next", { era: t(`era.${v.era + 1}`) })}</span>
+      {v.nextEra.map((r) => (
+        <span key={r.what} class={`eg-need ${r.have >= r.need ? "met" : ""}`}>
+          {r.what === "people" || r.what === "houses" ? `${Math.min(r.have, r.need)}/${r.need} ${t(`eraGoal.${r.what}`)}` : `${r.have >= r.need ? "✓" : "○"} ${t(`building.${r.what}`)}`}
+        </span>
+      ))}
+    </div>
+  );
+}
+
+function Letters({ game, t, v }: Props & { v: GameView }) {
   const [open, setOpen] = useState(true);
   return (
     <aside class={`letters ${open ? "" : "closed"}`} data-testid="letters">
+      <EraGoal game={game} t={t} v={v} />
       <button class="letters-head" aria-expanded={open} onClick={() => setOpen(!open)}>
         <span>{t("letters.title")}</span>
         <span class="caret">{open ? "▾" : "▸"}</span>
@@ -252,9 +324,9 @@ function Letters({ t, v }: Props & { v: GameView }) {
         ))}
       {open && v.faded.length > 0 ? (
         <div class="faded" data-testid="faded">
-          {v.faded.slice(0, 2).map((q) => (
-            <div key={q.id} class="faded-line">
-              {t("letter.faded", { name: t(`person.${q.from.name}`), family: t(`family.${q.from.family}`) })}
+          {v.faded.slice(0, 2).map((f) => (
+            <div key={f.def.id} class={`faded-line ${f.progress.erased !== undefined ? "erased" : ""}`}>
+              {fadedText(t, f.def, f.progress)}
             </div>
           ))}
         </div>
@@ -280,10 +352,10 @@ function Timeline({ game, t, v }: Props & { v: GameView }) {
           {v.marks.map((m) => {
             const past = m.year < v.year;
             const cls = `mark ${m.kind} ${m.known || past ? "known" : "rumour"} ${past ? "past" : ""} ${m.losses ? "lost" : ""}`;
-            const label = m.kind === "flood" ? t("mark.flood", { year: m.year }) : t("mark.winter", { year: m.year });
+            const label = t(`mark.${m.kind}`, { year: m.year });
             return (
               <span key={`${m.kind}${m.year}`} class={cls} style={{ left: pos(m.year) }} title={m.known || past ? label : t("mark.unknown")}>
-                {m.known || past ? <Icon name={m.kind === "flood" ? "flood" : "winter"} size={14} /> : "?"}
+                {m.known || past ? <Icon name={m.kind} size={14} /> : "?"}
               </span>
             );
           })}
@@ -311,7 +383,8 @@ function Timeline({ game, t, v }: Props & { v: GameView }) {
           <div class="rewind-options">
             {v.rewindTargets.map((r) => (
               <button key={r.years} class="primary" disabled={r.year >= v.year} onClick={() => game.rewind(r.years)} data-testid={`rewind-${r.years}`}>
-                {t("rewind.option", { years: r.years, year: r.year })}
+                <span>{t("rewind.option", { years: r.years, year: r.year })}</span>
+                {r.risk.length > 0 && r.year < v.year ? <span class="rewind-risk">{t("rewind.risk", { families: r.risk.map((f) => t(`family.${f}`)).join(", ") })}</span> : null}
               </button>
             ))}
           </div>
@@ -327,6 +400,8 @@ function Timeline({ game, t, v }: Props & { v: GameView }) {
 const MENU_W = 236;
 const NARROW = 1000;
 const MENU_W2 = 340;
+/** The build menu is a little wider than the info card, to fit its tabs. */
+const TAB_EXTRA = 44;
 const EDGE = 8;
 const TILE_CLEAR = 26;
 /** Menus stay between the top bar and the timeline. */
@@ -362,17 +437,30 @@ function BuildMenu({ game, t, v }: Props & { v: GameView }) {
   if (!m) return null;
   if (m.kind === "build") {
     const rowH = 48;
+    const tab = BUILD_TABS.find((x) => x.id === v.tab) ?? BUILD_TABS[0]!;
+    const options = m.options.filter((o) => tab.kinds.includes(o.kind));
     // Two columns when one would not fit between the bars.
     const room = window.innerHeight - TOP_BAR - BOTTOM_BAR;
-    const cols = 40 + m.options.length * rowH > room ? 2 : 1;
-    const width = cols === 2 ? MENU_W2 : MENU_W;
-    const height = 40 + Math.ceil(m.options.length / cols) * rowH;
+    const head = 86;
+    const cols = head + options.length * rowH > room ? 2 : 1;
+    const width = cols === 2 ? MENU_W2 : MENU_W + TAB_EXTRA;
+    const height = head + Math.ceil(Math.max(1, options.length) / cols) * rowH;
     const at = place(m, width, height);
     return (
       <div class={`menu cols-${cols}`} style={{ left: `${at.left}px`, top: `${at.top}px`, width: `${width}px` }} data-testid="build-menu">
         <div class="menu-title">{t("build.title")}</div>
+        <div class="tabs" role="tablist">
+          {BUILD_TABS.map((x) => {
+            const hinted = m.options.some((o) => o.hinted && x.kinds.includes(o.kind));
+            return (
+              <button key={x.id} role="tab" aria-selected={x.id === tab.id} class={`tab ${x.id === tab.id ? "on" : ""} ${hinted && x.id !== tab.id ? "hinted" : ""}`} onClick={() => game.setTab(x.id)} data-testid={`tab-${x.id}`}>
+                {t(`tab.${x.id}`)}
+              </button>
+            );
+          })}
+        </div>
         <div class="menu-list">
-          {m.options.map((o) => (
+          {options.map((o) => (
             <button
               key={o.kind}
               class={`build-option ${o.hinted ? "hinted" : ""} ${o.problem ? "blocked" : ""}`}
@@ -381,17 +469,21 @@ function BuildMenu({ game, t, v }: Props & { v: GameView }) {
               data-testid={`build-${o.kind}`}
               title={t(`building.${o.kind}.desc`)}
             >
-              <span class="bo-name">{t(`building.${o.kind}`)}</span>
+              <span class="bo-name">
+                {t(`building.${o.kind}`)}
+                {o.protects !== undefined && !o.problem ? <span class={`bo-protects ${o.protects > 0 ? "some" : ""}`}>{t("build.protects", { n: o.protects })}</span> : null}
+              </span>
               {o.problem && o.problem !== "cost" ? <span class="bo-why">{t(`problem.${o.problem}`, { era: t(`era.${BUILDINGS[o.kind].era}`) })}</span> : <Cost kind={o.kind} />}
             </button>
           ))}
+          {options.length === 0 ? <div class="menu-empty">{t("build.later")}</div> : null}
         </div>
       </div>
     );
   }
   const b = m.building;
   const def = BUILDINGS[b.kind];
-  const height = 190;
+  const height = m.upgrade !== undefined ? 250 : 190;
   const at = place(m, MENU_W, height);
   return (
     <div class="menu info" style={{ left: `${at.left}px`, top: `${at.top}px`, width: `${MENU_W}px` }} data-testid="info-menu">
@@ -399,7 +491,24 @@ function BuildMenu({ game, t, v }: Props & { v: GameView }) {
       <div class="info-desc">{t(`building.${b.kind}.desc`)}</div>
       <div class={`info-status s-${m.status}`}>{t(`status.${m.status}`)}</div>
       {def.workers > 0 && b.built && b.ruin === 0 ? <div class="info-line">{t("info.workers", { n: m.workers, max: def.workers })}</div> : null}
-      {b.kind === "house" && b.built ? <div class="info-line">{t("info.residents", { n: m.residents, max: def.residents })}</div> : null}
+      {b.kind === "house" && b.built ? <div class="info-line">{t(b.level > 1 ? "info.townhouse" : "info.residents", { n: m.residents, max: m.beds })}</div> : null}
+      {m.upgrade !== undefined && m.upgrade !== "site" ? (
+        <button class="primary" disabled={m.upgrade !== null} onClick={() => game.upgrade()} data-testid="upgrade-house" title={t("button.upgradeDesc")}>
+          <span>{m.upgrade === "era" ? t("button.upgradeEra", { era: t("era.3") }) : t("button.upgrade")}</span>
+          {m.upgrade === "era" ? null : (
+            <span class="cost">
+              <span>
+                <Icon name="wood" size={14} />
+                {BALANCE.houses.upgradeWood}
+              </span>
+              <span>
+                <Icon name="stone" size={14} />
+                {BALANCE.houses.upgradeStone}
+              </span>
+            </span>
+          )}
+        </button>
+      ) : null}
       {b.kind !== "dock" ? (
         <button class="secondary" onClick={() => game.demolish()} data-testid="demolish">
           {t(b.ruin > 0 ? "button.clearRuin" : b.built ? "button.demolish" : "button.cancelSite")}
@@ -425,7 +534,7 @@ function Feedback({ t, v }: Props & { v: GameView }) {
       <div class="pops" aria-hidden="true">
         {v.pops.map((p) => (
           <div key={p.id} class={`pop pop-${p.kind}`} style={{ left: `${p.x}px`, top: `${p.y}px` }}>
-            {p.kind === "wood" || p.kind === "food" || p.kind === "stone" ? <Icon name={p.kind} size={14} /> : null}
+            {p.kind === "heart" || p.kind === "built" ? null : <Icon name={p.kind} size={14} />}
             {p.text}
           </div>
         ))}
@@ -433,7 +542,7 @@ function Feedback({ t, v }: Props & { v: GameView }) {
       <div class="badges" aria-hidden="true">
         {v.badges.map((b) => (
           <div key={b.tile} class={`badge b-${b.status}`} style={{ left: `${b.x}px`, top: `${b.y}px` }} title={t(`status.${b.status}`)}>
-            {b.status === "ruin" ? "⚠" : b.status === "full" ? "▣" : "!"}
+            {b.status === "burning" ? <Icon name="fire" size={14} /> : b.status === "blight" ? <Icon name="blight" size={14} /> : b.status === "ruin" ? "⚠" : b.status === "full" ? "▣" : "!"}
             <span class="badge-text">{t(`badge.${b.status}`)}</span>
           </div>
         ))}
@@ -450,6 +559,67 @@ function Feedback({ t, v }: Props & { v: GameView }) {
         </div>
       ) : null}
     </>
+  );
+}
+
+// ---------------------------------------------------------------------------------------------
+// A villager's story
+
+function VillagerCard({ game, t, v }: Props & { v: GameView }) {
+  const p = v.villager;
+  if (!p) return null;
+  const name = `${t(`name.${p.name}`)} ${t(`family.${p.family}`)}`;
+  const doing = p.phase === "leave" ? t("villager.leaving") : p.job ? t(`job.${p.job}`) : p.age < BALANCE.villagers.workAge ? t("villager.child") : t("villager.forager");
+  return (
+    <div class="villager-card" data-testid="villager-card">
+      <div class="vc-head">
+        <span class="vc-name">{name}</span>
+        <span class="vc-age">{t("villager.age", { n: p.age })}</span>
+      </div>
+      <div class="vc-line">{doing}</div>
+      {p.carry ? (
+        <div class="vc-line">
+          {t("villager.carrying")} <Icon name={p.carry} size={14} />
+        </div>
+      ) : null}
+      <div class="vc-line dim">{p.home ? t("villager.housed") : t("villager.homeless")}</div>
+      <div class="vc-line dim">{t("villager.kin", { n: p.kin, family: t(`family.${p.family}`), year: p.arrived ?? BALANCE.time.startYear })}</div>
+      <div class="vc-buttons">
+        <button class={p.following ? "primary" : "secondary"} onClick={() => game.toggleFollow()} data-testid="follow">
+          {t(p.following ? "villager.stopFollow" : "villager.follow")}
+        </button>
+        <button class="secondary" onClick={() => game.closeVillager()} aria-label={t("button.close")}>
+          ✕
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function Chronicle({ game, t, v }: Props & { v: GameView }) {
+  const found = new Set(v.meta.chronicle);
+  return (
+    <div class="chronicle" data-testid="chronicle">
+      <div class="chronicle-card">
+        <div class="shop-head">
+          <span>{t("chronicle.title")}</span>
+          <span>
+            {found.size}/{CHRONICLE.length}
+          </span>
+        </div>
+        <p class="end-sub">{t("chronicle.help")}</p>
+        <div class="chronicle-grid">
+          {CHRONICLE.map((id) => (
+            <div key={id} class={`entry ${found.has(id) ? "found" : ""}`}>
+              {found.has(id) ? t(`chronicle.${id}`) : "???"}
+            </div>
+          ))}
+        </div>
+        <button class="primary big" onClick={() => game.openChronicle(false)} data-testid="chronicle-close">
+          {t("button.close")}
+        </button>
+      </div>
+    </div>
   );
 }
 
@@ -529,6 +699,12 @@ function EndScreen({ game, t, v }: Props & { v: GameView }) {
               <b>{L.finished}</b>
             </li>
           ) : null}
+          {l.wonder ? (
+            <li>
+              <span>{t("legacy.wonder")}</span>
+              <b>{L.wonder}</b>
+            </li>
+          ) : null}
           <li class="total">
             <span>{t("legacy.total")}</span>
             <b data-testid="legacy-score">{l.score}</b>
@@ -539,6 +715,9 @@ function EndScreen({ game, t, v }: Props & { v: GameView }) {
           <Icon name="chrono" size={22} />
           {t("end.chrono", { n: l.chrono })}
         </div>
+        <button class="link" onClick={() => game.openChronicle(true)} data-testid="end-chronicle">
+          <Icon name="book" size={16} /> {t("end.chronicle", { n: e.discovered.length, found: v.meta.chronicle.length, total: CHRONICLE.length })}
+        </button>
         <Shop game={game} t={t} v={v} />
         <button class="primary big" onClick={() => game.newRun()} data-testid="new-run">
           {t("end.newRun")}
@@ -557,7 +736,10 @@ export function App({ game, t }: Props) {
         e.preventDefault();
         game.togglePause();
       } else if (e.key >= "1" && e.key <= "3") game.setSpeed(Number(e.key));
-      else if (e.key === "Escape") game.closeMenu();
+      else if (e.key === "Escape") {
+        game.closeMenu();
+        game.closeVillager();
+      }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -577,8 +759,10 @@ export function App({ game, t }: Props) {
           <Timeline game={game} t={t} v={v} />
           <Feedback game={game} t={t} v={v} />
           <BuildMenu game={game} t={t} v={v} />
+          <VillagerCard game={game} t={t} v={v} />
         </>
       )}
+      {v.chronicleOpen ? <Chronicle game={game} t={t} v={v} /> : null}
     </div>
   );
 }

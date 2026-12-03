@@ -608,3 +608,278 @@ export function carriedStone(m: Materials): Parts {
 }
 
 export { paint };
+
+// ---------------------------------------------------------------------------------------------
+// Town and City (R2)
+
+/** A townhouse: two storeys, stone below and plaster above, a steep tiled roof and two chimneys. */
+export function townhouse(m: Materials): Parts {
+  const w = 0.62;
+  const d = 0.46;
+  const lower = box(w, 0.26, d, 0.5, 0, 0.13 + 0.04, 0);
+  const upper = box(w + 0.03, 0.26, d + 0.03, 0.6, 0, 0.43, 0);
+  const roof = gable(w + 0.03, d + 0.03, 0.56, 0.8, 0.06, 0.035, 0.35);
+  const chimneys = [box(0.08, 0.4, 0.08, 0.3, w * 0.32, 0.56 + roof.rise * 0.6 + 0.08, 0), box(0.08, 0.4, 0.08, 0.3, -w * 0.32, 0.56 + roof.rise * 0.6 + 0.08, 0)];
+  const beams: BufferGeometry[] = [box(w + 0.05, 0.03, 0.02, 0.3, 0, 0.3, d / 2 + 0.018), box(0.11, 0.19, 0.02, 0.2, 0, 0.135, d / 2 + 0.006)];
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) beams.push(box(0.03, 0.26, 0.03, 0.3, sx * (w / 2 + 0.01), 0.43, sz * (d / 2 + 0.01)));
+  const [glassLow, framesLow] = windows(w, d, 0.18, m);
+  const [glassUp, framesUp] = windows(w + 0.03, d + 0.03, 0.45, m);
+  return [
+    [merge([upper, roof.tri]), m.plaster],
+    [merge(roof.slabs), m.roof],
+    [merge([lower, ...chimneys]), m.stone],
+    [merge([...beams, framesLow[0], framesUp[0]]), m.darkWood],
+    [merge([glassLow[0], glassUp[0]]), m.glass],
+  ];
+}
+
+/** Workshop: a stone smithy with a forge chimney, an anvil and a stack of bar stock. */
+export function workshop(m: Materials): Parts {
+  const w = 0.7;
+  const d = 0.48;
+  const walls = box(w, 0.3, d, 0.5, 0, 0.19, 0);
+  const roof = gable(w, d, 0.34, 0.5, 0.07, 0.035, 0.35);
+  const chimney = box(0.15, 0.6, 0.15, 0.3, w * 0.36, 0.42, -d * 0.2);
+  const anvil = [box(0.1, 0.05, 0.05, 0.2, -0.22, 0.13, d / 2 + 0.16), box(0.05, 0.1, 0.04, 0.2, -0.22, 0.05, d / 2 + 0.16)];
+  const bars: BufferGeometry[] = [];
+  for (let k = 0; k < 4; k++) bars.push(box(0.26, 0.022, 0.022, 0.2, 0.15, 0.015 + (k % 2) * 0.024, d / 2 + 0.12 + Math.floor(k / 2) * 0.03));
+  const doors = box(0.18, 0.22, 0.02, 0.2, -0.05, 0.15, d / 2 + 0.006);
+  return [
+    [merge([walls, roof.tri, chimney]), m.stone],
+    [merge(roof.slabs), m.roof],
+    [merge([doors]), m.darkWood],
+    [merge([...anvil, ...bars]), m.brass],
+  ];
+}
+
+/** Market: a ring of stalls under striped awnings round crates of goods. */
+export function market(m: Materials): Parts {
+  const posts: BufferGeometry[] = [];
+  const awnings: BufferGeometry[] = [];
+  const crates: BufferGeometry[] = [];
+  for (let k = 0; k < 4; k++) {
+    const a = (k / 4) * Math.PI * 2 + Math.PI / 4;
+    const cx = Math.cos(a) * 0.3;
+    const cz = Math.sin(a) * 0.3;
+    for (const [ox, oz] of [
+      [-0.1, -0.08],
+      [0.1, -0.08],
+      [-0.1, 0.08],
+      [0.1, 0.08],
+    ] as const) {
+      posts.push(box(0.015, 0.26, 0.015, 0.2, cx + ox, 0.13, cz + oz));
+    }
+    const aw = box(0.26, 0.012, 0.22, 0.3);
+    aw.applyMatrix4(new Matrix4().makeRotationX(0.18));
+    aw.translate(cx, 0.27, cz);
+    awnings.push(aw);
+    crates.push(box(0.16, 0.06, 0.1, 0.2, cx, 0.09, cz));
+  }
+  crates.push(box(0.1, 0.1, 0.1, 0.2, 0, 0.05, 0), box(0.08, 0.08, 0.08, 0.2, 0.06, 0.14, 0.02));
+  return [
+    [merge(posts), m.darkWood],
+    [merge(awnings), m.cloth],
+    [merge(crates), m.wood],
+  ];
+}
+
+/** School: a long hall with tall windows and a bell turret. */
+export function school(m: Materials): Parts {
+  const w = 0.86;
+  const d = 0.5;
+  const walls = box(w, 0.36, d, 0.6, 0, 0.22, 0);
+  const base = box(w + 0.04, 0.05, d + 0.04, 0.4, 0, 0.025, 0);
+  const roof = gable(w, d, 0.4, 0.6, 0.06, 0.035, 0.35);
+  const turret = box(0.14, 0.18, 0.14, 0.3, 0, 0.4 + roof.rise + 0.06, 0);
+  const spire = scaleUv(new CylinderGeometry(0, 0.12, 0.2, 4), 1, 1);
+  spire.rotateY(Math.PI / 4);
+  spire.translate(0, 0.4 + roof.rise + 0.25, 0);
+  const bell = scaleUv(new CylinderGeometry(0.03, 0.05, 0.06, 10), 1, 1);
+  bell.translate(0, 0.4 + roof.rise + 0.05, 0);
+  const tall: BufferGeometry[] = [];
+  for (const zs of [-1, 1]) for (let k = -1; k <= 1; k++) tall.push(box(0.09, 0.18, 0.01, 1, k * 0.25, 0.24, zs * (d / 2 + 0.004)));
+  const door = box(0.12, 0.2, 0.02, 0.2, w / 2 + 0.006, 0.14, 0);
+  door.rotateY(0);
+  return [
+    [merge([walls, roof.tri, turret]), m.plaster],
+    [merge([...roof.slabs, spire]), m.roof],
+    [base, m.stone],
+    [merge(tall), m.glass],
+    [merge([door]), m.darkWood],
+    [bell, m.brass],
+  ];
+}
+
+/** Harbour: a long stone quay with bollards, a cargo crane and a moored sailing boat. */
+export function harbour(m: Materials): Parts {
+  const quay = box(0.5, 0.12, 1.3, 0.5, 0, 0.02, -0.55);
+  const bollards: BufferGeometry[] = [];
+  for (let k = 0; k < 4; k++) {
+    const b = scaleUv(new CylinderGeometry(0.025, 0.03, 0.08, 8), 1, 1);
+    b.translate(0.21, 0.12, -0.05 - k * 0.32);
+    bollards.push(b);
+  }
+  const mast = box(0.03, 0.5, 0.03, 0.3, 0, 0.3, 0);
+  const jib = box(0.4, 0.025, 0.025, 0.3, 0.16, 0.52, 0);
+  const crane = [mast, jib, box(0.005, 0.2, 0.005, 0.2, 0.33, 0.42, 0)];
+  crane.forEach((g) => g.translate(-0.15, 0, -0.2));
+  const hull = box(0.22, 0.1, 0.62, 0.25);
+  const hp = hull.getAttribute("position");
+  for (let i = 0; i < hp.count; i++) {
+    const z = hp.getZ(i);
+    hp.setX(i, hp.getX(i) * (1 - Math.pow(Math.abs(z) / 0.31, 2) * 0.85) * (hp.getY(i) < 0 ? 0.7 : 1));
+  }
+  hull.computeVertexNormals();
+  hull.translate(-0.42, 0.0, -0.7);
+  const boatMast = box(0.02, 0.6, 0.02, 0.3, -0.42, 0.33, -0.7);
+  const sail = box(0.005, 0.42, 0.26, 0.3, -0.42, 0.36, -0.62);
+  return [
+    [quay, m.stone],
+    [merge([...bollards, ...crane, hull, boatMast]), m.darkWood],
+    [sail, m.cloth],
+  ];
+}
+
+/** Sea wall: a curved breakwater of big stone blocks facing the waves. */
+export function seawall(m: Materials): Parts {
+  const blocks: BufferGeometry[] = [];
+  for (let k = 0; k < 9; k++) {
+    const a = -0.9 + k * 0.225;
+    const x = Math.sin(a) * 0.6;
+    const z = -Math.cos(a) * 0.35 - 0.1;
+    const b = box(0.16, 0.2 + (k % 2) * 0.03, 0.14, 0.3);
+    b.rotateY(-a);
+    b.translate(x, 0.1, z);
+    blocks.push(b);
+  }
+  const cap = box(1.1, 0.04, 0.12, 0.4, 0, 0.23, -0.42);
+  const cp = cap.getAttribute("position");
+  for (let i = 0; i < cp.count; i++) {
+    const x = cp.getX(i);
+    cp.setZ(i, cp.getZ(i) + 0.35 - Math.cos(Math.asin(Math.max(-1, Math.min(1, x / 0.62)))) * 0.35);
+  }
+  cap.computeVertexNormals();
+  return [[merge([...blocks, cap]), m.stone]];
+}
+
+/** Lighthouse: a tall white tower with red bands, a gallery and a glowing lamp room. */
+export function lighthouse(m: Materials): Parts {
+  const tower = scaleUv(new CylinderGeometry(0.12, 0.2, 1.5, 16, 1), 3, 4);
+  tower.translate(0, 0.75, 0);
+  const bands: BufferGeometry[] = [];
+  for (const y of [0.35, 0.85]) {
+    const b = new CylinderGeometry(0.2 - (y / 1.5) * 0.08 + 0.004, 0.2 - ((y - 0.18) / 1.5) * 0.08 + 0.004, 0.18, 16, 1, true);
+    b.translate(0, y, 0);
+    bands.push(b);
+  }
+  const gallery = scaleUv(new CylinderGeometry(0.18, 0.18, 0.03, 16), 1, 1);
+  gallery.translate(0, 1.52, 0);
+  const lampRoom = new CylinderGeometry(0.1, 0.1, 0.16, 12);
+  lampRoom.translate(0, 1.62, 0);
+  const cap = new CylinderGeometry(0, 0.13, 0.14, 12);
+  cap.translate(0, 1.77, 0);
+  const base = box(0.5, 0.08, 0.5, 0.4, 0, 0.04, 0);
+  return [
+    [tower, m.plaster],
+    [merge(bands.map((b) => paint(b, 0xb8352a))), m.tinted],
+    [merge([gallery, cap]), m.darkWood],
+    [lampRoom, m.lamp],
+    [base, m.stone],
+  ];
+}
+
+/** Clock tower: a square stone tower with clock faces on four sides and a copper spire. */
+export function clocktower(m: Materials): Parts {
+  const tower = box(0.32, 1.25, 0.32, 0.5, 0, 0.625, 0);
+  const belfry = box(0.36, 0.08, 0.36, 0.4, 0, 1.29, 0);
+  const spire = scaleUv(new CylinderGeometry(0, 0.26, 0.5, 4), 1, 1);
+  spire.rotateY(Math.PI / 4);
+  spire.translate(0, 1.58, 0);
+  const faces: BufferGeometry[] = [];
+  const hands: BufferGeometry[] = [];
+  for (let k = 0; k < 4; k++) {
+    const rot = new Matrix4().makeRotationY((k * Math.PI) / 2);
+    const f = new CylinderGeometry(0.11, 0.11, 0.01, 20);
+    f.rotateX(Math.PI / 2);
+    f.translate(0, 1.05, 0.165);
+    f.applyMatrix4(rot);
+    faces.push(f);
+    const h1 = box(0.012, 0.08, 0.008, 0.2, 0, 1.085, 0.172);
+    const h2 = box(0.06, 0.012, 0.008, 0.2, 0.025, 1.05, 0.172);
+    h1.applyMatrix4(rot);
+    h2.applyMatrix4(rot);
+    hands.push(h1, h2);
+  }
+  const door = box(0.12, 0.22, 0.02, 0.2, 0, 0.11, 0.166);
+  return [
+    [merge([tower, belfry]), m.stone],
+    [spire, m.roof],
+    [merge(faces), m.clockFace],
+    [merge([...hands]), m.brass],
+    [door, m.darkWood],
+  ];
+}
+
+/**
+ * The Great Orrery (the wonder): a stepped stone plinth carrying brass rings and planets round a
+ * glowing sun, a clock of the heavens for a village that learned to steer time.
+ */
+export function wonder(m: Materials): Parts {
+  const steps: BufferGeometry[] = [];
+  for (let k = 0; k < 3; k++) {
+    const g = scaleUv(new CylinderGeometry(0.62 - k * 0.12, 0.66 - k * 0.12, 0.1, 24), 3, 0.4);
+    g.translate(0, 0.05 + k * 0.1, 0);
+    steps.push(g);
+  }
+  const pillar = scaleUv(new CylinderGeometry(0.06, 0.08, 0.7, 12), 1, 2);
+  pillar.translate(0, 0.65, 0);
+  const brass: BufferGeometry[] = [];
+  const rings = [0.3, 0.44, 0.56];
+  rings.forEach((r, k) => {
+    const ring = new CylinderGeometry(r, r, 0.018, 40, 1, true);
+    ring.rotateX(0.35 * (k - 1));
+    ring.rotateZ(0.25 * k);
+    ring.translate(0, 1.05, 0);
+    brass.push(ring);
+    const planet = new IcosahedronGeometry(0.045 + k * 0.012, 1);
+    const a = k * 2.1 + 0.5;
+    planet.translate(Math.cos(a) * r, 1.05 + Math.sin(a) * r * 0.3 * (k - 1), Math.sin(a) * r);
+    brass.push(planet);
+  });
+  const arms: BufferGeometry[] = [];
+  for (let k = 0; k < 4; k++) {
+    const arm = box(0.02, 0.02, 0.6, 0.2, 0, 1.0, 0);
+    arm.rotateY((k * Math.PI) / 4);
+    arms.push(arm);
+  }
+  const sun = new IcosahedronGeometry(0.11, 2);
+  sun.translate(0, 1.05, 0);
+  return [
+    [merge([...steps, pillar]), m.stone],
+    [merge([...brass, ...arms]), m.brass],
+    [sun, m.lamp],
+  ];
+}
+
+/** Flames for a burning building: a few tongues of fire (scaled and flickered per frame). */
+export function flames(m: Materials): Parts {
+  const tongues: BufferGeometry[] = [];
+  for (let k = 0; k < 5; k++) {
+    const h = 0.35 + rand(k, 77) * 0.3;
+    const g = new CylinderGeometry(0, 0.08 + rand(k, 78) * 0.05, h, 7, 1, true);
+    const a = (k / 5) * Math.PI * 2;
+    g.translate(Math.cos(a) * 0.14, h / 2 + 0.2, Math.sin(a) * 0.12);
+    tongues.push(g);
+  }
+  const core = new CylinderGeometry(0, 0.16, 0.7, 9, 1, true);
+  core.translate(0, 0.45, 0);
+  tongues.push(core);
+  return [[merge(tongues), m.flame]];
+}
+
+/** A small marker over a selected villager: a downward-pointing gold diamond. */
+export function marker(m: Materials): Parts {
+  const g = new CylinderGeometry(0.05, 0, 0.1, 4);
+  g.translate(0, 0.33, 0);
+  return [[g, m.lamp]];
+}

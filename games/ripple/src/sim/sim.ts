@@ -1,7 +1,7 @@
 import { Rng, type RngState } from "@studio/core";
 import { BALANCE } from "../content/balance";
 import { QUESTS } from "../content/quests";
-import { place as placeBuilding, demolish as demolishBuilding, type PlaceProblem } from "./commands";
+import { place as placeBuilding, demolish as demolishBuilding, upgradeHouse, type PlaceProblem } from "./commands";
 import type { Island } from "./island";
 import { checkQuests, type QuestDef } from "./quests";
 import { cloneState, createState, yearOf, type SimState } from "./state";
@@ -20,6 +20,8 @@ interface Snapshot {
   readonly state: SimState;
   readonly rng: RngState;
 }
+
+const CLOCK = "building:clocktower";
 
 /** Years of snapshots kept behind the furthest year reached (enough for repeated rewinds). */
 const KEEP_YEARS = BALANCE.timeline.keepYears;
@@ -52,6 +54,7 @@ export class Sim {
       this.rng.setState(restored.rng);
       this.charges = restored.charges;
       for (const id of this.state.questsDone) this.paidCharges.add(id);
+      if (this.state.buildings.some((b) => b.kind === "clocktower" && b.built)) this.paidCharges.add(CLOCK);
     } else {
       this.state = createState(island, mods, this.rng);
       this.charges = mods.charges;
@@ -81,6 +84,11 @@ export class Sim {
         }
       }
     }
+    // A finished clock tower gives one rewind, once per run (a rewind cannot farm it).
+    if (!this.paidCharges.has(CLOCK) && s.events.some((e) => e.kind === "built" && e.building === "clocktower")) {
+      this.paidCharges.add(CLOCK);
+      this.charges += BALANCE.clocktower.charges;
+    }
     if (s.tick % BALANCE.time.ticksPerYear === 0) {
       this.snapshot();
       this.echoes = this.echoes.filter((e) => this.year <= e.until && !buildingAt(s, e.tile));
@@ -98,6 +106,12 @@ export class Sim {
 
   place(kind: BuildingKind, tile: number): PlaceProblem | null {
     const r = placeBuilding(this.island, this.state, kind, tile);
+    this.flushEvents();
+    return r;
+  }
+
+  upgrade(tile: number): boolean {
+    const r = upgradeHouse(this.state, tile);
     this.flushEvents();
     return r;
   }

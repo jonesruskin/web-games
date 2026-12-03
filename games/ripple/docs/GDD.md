@@ -61,7 +61,8 @@ The hex grid is never drawn; only the selected plot glows.
 
 ## 5. Economy
 
-- **Resources:** wood, food and stone. Stone comes in the Village era.
+- **Resources:** wood, food, stone, tools and gold. Stone comes in the Village era, tools and gold
+  in the Town era.
 - **Population:**
   - Houses hold 4 people. Families have children, and children grow into workers.
   - When there are free beds and people are happy, a newcomer family arrives at the dock.
@@ -74,30 +75,69 @@ The hex grid is never drawn; only the selected plot glows.
   - Farms on the flood plain get a **silt bonus** (+50%), which is the temptation.
   - A **levee** protects the river tiles near it.
 
-### Buildings (R1: 10 plus the dock)
+### Buildings (R2: 19 plus the dock, in 4 build-menu tabs)
 
-| Era | Building | Cost | Does |
+The build menu has tabs: Homes, Food, Industry and Defence. Exact costs live in
+`src/content/buildings.ts`.
+
+| Era | Building | Does |
+| --- | --- | --- |
+| Settlement | House | 4 beds; becomes a **townhouse** (8 beds) in the Town era for 8 wood + 12 stone |
+| | Woodcutter | 2 workers fell trees nearby for logs |
+| | Forester | Plants saplings nearby |
+| | Farm | 2 farmers; silt bonus on the flood plain; blight hits farms that touch |
+| | Fisher's hut | Shore only; 2 fishers |
+| | Storehouse | Raises storage limits |
+| | Levee | River only; stops floods nearby |
+| | Well | Happiness; no fire starts or spreads within 2 tiles |
+| | Sea wall | Shore only; shelters the coast within 2 tiles from storms |
+| Village | Quarry | Rock only; 3 workers cut stone |
+| | Windmill | Boosts farm food |
+| | Bakery | Next to a windmill: turns 3 food into 7 and makes winters happier |
+| Town | Workshop | Wood + stone → **tools**; tools in store make every job 35% faster, and wear out each winter |
+| | Market | Sells surplus wood, food or stone for **gold** |
+| | School | Every job 15% faster |
+| | Harbour | Shore only; food from the sea and more newcomers |
+| City | Lighthouse | Shelters the coast within 4 tiles from storms |
+| | Clock tower | +1 rewind charge and +15 years of foresight |
+| | **Great Orrery** (the Wonder) | A huge late-game project: +400 legacy |
+
+**Eras** open from people and buildings, never from the calendar. Each era-up plays a fanfare,
+shows a banner, unlocks buildings and sends a `happytime`.
+
+| Era | Opens at |
+| --- | --- |
+| Village | 14 people, 4 houses |
+| Town | 30 people, a windmill and a bakery |
+| City | 55 people, a school and a market |
+
+The letters panel shows the next era's requirements as a checklist.
+
+### Disasters and their counters (R2)
+
+Every disaster lands on fixed years per island, shows on the timeline, and has a counter you can
+build in the first era. Storms, fires and blight make the late game harder: they come more often
+after 2000.
+
+| Disaster | Thimble Isle years | What it does | Counter |
 | --- | --- | --- | --- |
-| Settlement | House | 10 wood | 4 beds |
-| | Woodcutter | 8 wood | 2 workers fell trees nearby for logs |
-| | Forester | 8 wood | Plants saplings nearby |
-| | Farm | 6 wood | 2 farmers; silt bonus on the flood plain |
-| | Fisher's hut | 8 wood | Shore only; 2 fishers |
-| | Storehouse | 16 wood | Raises storage limits |
-| | Levee | 12 wood | River only; stops floods nearby |
-| Village | Quarry | 12 wood | Rock only; stone |
-| | Windmill | 20 wood, 10 stone | Boosts farm food |
-| | Well | 4 wood, 8 stone | Happiness |
+| Flood | 1931, 1957, 1984, 2012, 2046, 2079, 2094 | Ruins buildings on the flood plain | Levees; don't farm the river |
+| Storm | 1938, 1976, 2003, 2027, 2058, 2084, 2097 | Each unsheltered coastal building has a 60% chance to be ruined; trees topple | Sea walls, the lighthouse |
+| Fire | 1952, 1991, 2017, 2041, 2071 | Starts in a building away from any well and spreads to neighbours | Wells; spacing |
+| Blight | 1964, 2008, 2037, 2062, 2091 | Farms with another farm next door lose the year's harvest | Keep farms apart |
+| Harsh winter | 9 years | Double food and firewood | Stockpiles, bakeries |
 
-**The Village era** opens at 14 people and 4 houses. It plays a fanfare, shows a banner, unlocks
-buildings and sends a `happytime`.
+The build menu shows "protects N" for a defence, so the counterplay is readable before it is
+needed. Defences and the dock are never ruined.
 
 ## 6. Time travel is the core verb
 
 - **Foresight:**
-  - The timeline shows disaster marks (floods and harsh winters) up to 15 years ahead. Marks
+  - The timeline shows disaster marks (floods, storms, fires, blight and harsh winters) up to 15
+    years ahead; the clock tower adds 15 more. Marks
     further out show as "?". The *Far sight* upgrade extends the range.
-  - Two years before a flood, the threatened tiles glow blue on the island.
+  - Two years before a disaster, the threatened tiles glow on the island: blue for floods, pale
+    blue-grey for storms, orange for fire, ochre for blight.
 - **Rewind:**
   - The sim keeps a snapshot every year. A **Chrono charge** rewinds 5, 10 or 25 years by
     restoring the snapshot and the RNG state, so a deterministic sim replays the same past.
@@ -105,16 +145,34 @@ buildings and sends a `happytime`.
   - When a flood ruins buildings or a family leaves, the rewind button nudges the player.
 - **Echoes:** after a rewind, ghost outlines show buildings from the erased timeline.
 - **Letters that fail fade, and come back after a rewind.** Changing the past revives them.
+- **The paradox (R2).** Every letter is written by a descendant of a family on the island. If that
+  family leaves, the writer is never born: the letter shows "erased in <year>", and only a rewind
+  to before that year can bring it back. The other side of the coin: a rewind to before a newcomer
+  family arrived may mean they never come, so the rewind menu names the families each rewind
+  puts at risk.
+
+### Villagers have names (R2)
+
+Tap a villager to open their card: name, family, age, job, what they carry, whether they have a
+home, and how many of their family live here and since when. "Follow" keeps the camera on
+them. Families are the island's named lines (Hale, Orr, Pell…), the same families that write the
+letters.
+
+### The Chronicle (R2)
+
+A codex of discoveries kept across runs: every building built, the townhouse, each era, each
+disaster survived with no losses, the first rewind, the first paradox and the first finished run.
+Each new entry pays 1 Chrono. The end screen shows what this run discovered.
 
 ## 7. Letters from the future (quests)
 
-There are 19 letters, 3 active at a time, written by named descendants: Otto Hale, Mae Orr and
+There are 29 letters, 3 active at a time, written by named descendants: Otto Hale, Mae Orr and
 others. Goals:
 
 - build N of a building;
 - reach N people;
 - reach the Village era;
-- keep the island *flood-safe* through a flood year;
+- keep the island *safe* through a flood, storm, fire or blight year;
 - keep the *Hale family* on the island to 2000, and then to 2100.
 
 Each letter pays Chrono (1–8). Some also give a rewind charge. The first three letters are the
@@ -124,9 +182,9 @@ tutorial (house, woodcutter, farm), with a pointer to a suggested plot.
 
 - **End of the run.** It ends at 2100, when everyone has left, or when the player retires.
   - **Legacy** = 10 × people + 4 × buildings + 25 × families + 30 × letters, + 100 for reaching
-    2100.
+    2100, + 400 for the Great Orrery.
   - **Chrono** = legacy ÷ 25 + the Chrono that letters paid.
-- **The Chrono workshop:** 6 permanent upgrades, 707 Chrono in total, about 5 good runs.
+- **The Chrono workshop:** 12 permanent upgrades, 1,355 Chrono in total, about 8 good runs.
 
   | Upgrade | Effect | Costs |
   | --- | --- | --- |
@@ -136,20 +194,34 @@ tutorial (house, woodcutter, farm), with a pointer to a suggested plot.
   | Far sight | +15 years of foresight | 25 / 60 |
   | Green thumb | Trees +25%, farms +15% | 15 / 40 / 80 |
   | Welcoming shores | More newcomers | 20 / 50 |
+  | Master builders | Construction 20% faster | 18 / 45 / 90 |
+  | Root cellars | +40 storage | 15 / 40 |
+  | Hardy folk | Winters cost 12% less | 20 / 50 / 100 |
+  | Tinker's kit | Start with 6 tools | 25 / 60 |
+  | Fair trade | +50% gold per sale | 30 / 70 |
+  | Bucket brigade | Wells reach 1 tile further | 25 / 60 |
 
-- **Save v2** holds meta progress (Chrono, upgrades, best legacy, runs, mute, tutorial) and the
-  run in progress. A v1 save migrates to an empty v2 save.
+- **Save v3** holds meta progress (Chrono, upgrades, best legacy, runs, mute, tutorial, Chronicle)
+  and the run in progress. A v1 save migrates to an empty save; a v2 (R1) save keeps its meta
+  progress, gains an empty Chronicle, and restarts its run.
 
 ## 9. Pacing targets (checked by `tools/balance`)
 
-| Moment | Target | R1 bot result (30 runs, p50) |
+| Moment | Target | R2 bot result (30 runs, p50) |
 | --- | --- | --- |
 | First house | < 1 min | ~6 s (bots tap instantly) |
-| Village era | ≤ 5 min (CI limit) | 1.3 min |
-| 20 villagers | 3 min | 2.4 min |
+| Village era | ≤ 5 min (CI limit) | 1.1 min |
+| 20 villagers | 3 min | 2.3 min |
+| Town era | ~6 min | 5.1 min (93% of runs) |
+| City era | ~9 min | 8.8 min (90%) |
+| Great Orrery built | a stretch goal | 11.5 min (33%) |
 | Run reaches 2100 (steady bot) | almost always | 100% |
-| Greedy flood-plain play loses more to floods | yes | yes |
-| Chrono per finished run | 40–250 | ~134 |
+| Greedy play fails more | yes | 80% finish (steady 100%) |
+| Chrono per finished run | 40–250 | ~162 |
+
+The bots know every disaster year and react perfectly. A first-time human is much slower and
+misses counters, so they should lose buildings and families and need rewinds; the target is that
+about half of first runs reach 2100 without a rewind.
 
 A full run lasts about 13 minutes at 1×. The CrazyGames launch benchmark is 10+ minutes average
 playtime.
@@ -183,13 +255,14 @@ Each sound has a minimum gap, so busy villages don't roar.
 
 ## 13. Milestones
 
-- **R1, the core loop (this build):** the live sim, 10 buildings in 2 eras, winters and floods,
+- **R1, the core loop (done):** the live sim, 10 buildings in 2 eras, winters and floods,
   foresight, rewind and echoes, letters, speeds, sound, legacy and 6 upgrades, save v2, the balance
   bots, tests.
-- **R2, depth:**
-  - Town and City eras, about 16 buildings, production chains (wheat → mill → bakery, tools);
-  - storms, blight and fire;
-  - the Chronicle codex, about 15 upgrades.
+- **R2, depth (this build):**
+  - Town and City eras, 19 buildings in 4 tabs, production chains (bakery, tools, gold), the
+    townhouse upgrade and the Great Orrery;
+  - storms, blight and fire, each with a first-era counter;
+  - the paradox, named villagers with a follow camera, the Chronicle codex, 12 upgrades.
 - **R3, retention:** more islands, a daily seeded island, achievements, rewarded ads.
 - **R4, polish and compliance:** a juice pass, low-end performance, the thumbnail, the trademark
   check.

@@ -10,7 +10,7 @@ import {
   type Random,
   type SimState,
 } from "./state";
-import { TreeState, type Building, type Resource, type Villager } from "./types";
+import { TreeState, type Building, type BuildingKind, type Resource, type Villager } from "./types";
 
 const TPY = BALANCE.time.ticksPerYear;
 const SLOTS = BALANCE.trees.slots;
@@ -42,7 +42,65 @@ function isStore(b: Building | undefined): boolean {
 
 export function storage(state: SimState): number {
   const stores = state.buildings.filter((b) => active(b) && b.kind === "storehouse").length;
-  return BALANCE.economy.dockStorage + stores * BALANCE.economy.storehouseStorage;
+  return BALANCE.economy.dockStorage + stores * BALANCE.economy.storehouseStorage + state.mods.storage;
+}
+
+export function countActive(state: SimState, kind: BuildingKind): number {
+  return state.buildings.filter((b) => b.kind === kind && active(b)).length;
+}
+
+/** How fast every job goes: tools in store and a school both help. */
+export function workSpeed(state: SimState): number {
+  const E = BALANCE.economy;
+  return (state.resources.tools > 0 ? E.toolSpeed : 1) * (countActive(state, "school") > 0 ? E.schoolSpeed : 1);
+}
+
+/** Steps a job takes at the village's current work speed. */
+function jobTicks(state: SimState, base: number): number {
+  return Math.max(1, Math.round(base / workSpeed(state)));
+}
+
+/** Years of disasters the timeline shows: upgrades plus a finished clock tower. */
+export function foresight(state: SimState): number {
+  return state.mods.foresight + (countActive(state, "clocktower") > 0 ? BALANCE.clocktower.foresight : 0);
+}
+
+/** Defences and the dock: disasters never ruin these. */
+const SHIELDS: ReadonlySet<BuildingKind> = new Set<BuildingKind>(["dock", "levee", "seawall", "lighthouse"]);
+
+/** A well nearby keeps fire away. */
+export function wellCovered(island: Island, state: SimState, tile: number): boolean {
+  const reach = BALANCE.fires.wellReach + state.mods.wellReach;
+  return state.buildings.some((w) => w.kind === "well" && active(w) && island.grid.distance(w.tile, tile) <= reach);
+}
+
+/** Coast sheltered from storms by a sea wall or the lighthouse. */
+export function sheltered(island: Island, state: SimState, tile: number): boolean {
+  const S = BALANCE.storms;
+  return state.buildings.some(
+    (b) => active(b) && ((b.kind === "seawall" && island.grid.distance(b.tile, tile) <= S.seawallReach) || (b.kind === "lighthouse" && island.grid.distance(b.tile, tile) <= S.lighthouseReach)),
+  );
+}
+
+/** Coastal tiles a storm would strike now. */
+export function stormTiles(island: Island, state: SimState): number[] {
+  const out: number[] = [];
+  for (let i = 0; i < island.grid.size; i++) if (island.shore[i] === 1 && i !== island.dock && !sheltered(island, state, i)) out.push(i);
+  return out;
+}
+
+/** Buildings a fire could start in or spread to: everything but defences and the dock, away from wells. */
+export function fireRisk(island: Island, state: SimState, b: Building): boolean {
+  return active(b) && b.fire === 0 && !SHIELDS.has(b.kind) && !wellCovered(island, state, b.tile);
+}
+
+/** Farms blight would strike now: those with another farm next door. */
+export function blightRisk(island: Island, state: SimState, b: Building): boolean {
+  return (
+    b.kind === "farm" &&
+    active(b) &&
+    state.buildings.some((o) => o !== b && o.kind === "farm" && active(o) && island.grid.distance(o.tile, b.tile) <= 1)
+  );
 }
 
 function matureTree(state: SimState, k: number): boolean {
@@ -66,18 +124,22 @@ function fellableSlot(state: SimState, tile: number): number {
   return -1;
 }
 
+export function houseBeds(b: Building): number {
+  return b.level > 1 ? BALANCE.houses.townhouseResidents : BUILDINGS.house.residents;
+}
+
 export function houseRoom(state: SimState, b: Building): number {
   if (b.kind !== "house" || !active(b)) return 0;
   const living = state.villagers.filter((v) => v.home === b.id && v.phase !== "leave").length;
-  return BUILDINGS.house.residents - living;
+  return houseBeds(b) - living;
 }
 
-function workingMillNear(island: Island, state: SimState, tile: number): boolean {
+function workingMillNear(island: Island, state: SimState, tile: number, range: number = BALANCE.economy.millRange): boolean {
   return state.buildings.some(
     (b) =>
       b.kind === "mill" &&
       active(b) &&
-      island.grid.distance(b.tile, tile) <= BALANCE.economy.millRange &&
+      island.grid.distance(b.tile, tile) <= range &&
       state.villagers.some((v) => v.job === b.id && v.phase === "act"),
   );
 }
@@ -113,6 +175,8 @@ function walkTo(v: Villager, path: number[] | null): boolean {
 export function ruin(state: SimState, b: Building): void {
   b.ruin = BALANCE.floods.ruinYears;
   b.growth = 0;
+  b.fire = 0;
+  b.blight = false;
   for (const v of state.villagers) {
     if (v.job === b.id) release(state, v);
     if (v.home === b.id) v.home = -1;
@@ -195,6 +259,9 @@ export function step(island: Island, state: SimState, rng: Random): void {
   if (inYear === 0) newYear(island, state, rng);
   growTrees(state);
   stepFlood(island, state, inYear);
+  stepStorm(island, state, rng, inYear);
+  stepFire(island, state, rng, inYear);
+  stepBlight(island, state, inYear);
   assignJobs(island, state);
   for (const v of [...state.villagers]) stepVillager(island, state, v);
   if (inYear === BALANCE.time.winterTick) winter(island, state);
@@ -237,6 +304,8 @@ function newYear(island: Island, state: SimState, rng: Random): void {
       state.treeAge[t] = 0;
     }
   }
+  // Blight passes with the old year.
+  for (const b of state.buildings) b.blight = false;
   // Ruins crumble away.
   for (const b of [...state.buildings]) {
     if (b.ruin <= 0) continue;
@@ -271,22 +340,48 @@ function newYear(island: Island, state: SimState, rng: Random): void {
     room >= BALANCE.people.arrivalAdults &&
     state.happiness >= BALANCE.people.arrivalHappiness &&
     people(state) + BALANCE.people.arrivalAdults <= BALANCE.villagers.max &&
-    rng.next() < BALANCE.people.arrivalChance + state.mods.arrival
+    rng.next() < BALANCE.people.arrivalChance + state.mods.arrival + (countActive(state, "harbour") > 0 ? BALANCE.economy.harbourArrival : 0)
   ) {
     state.nextFamily++;
+    state.arrivals[fam] = year;
     for (let a = 0; a < BALANCE.people.arrivalAdults; a++) {
       newVillager(state, fam, BALANCE.villagers.adultAgeMin + rng.next() * BALANCE.villagers.adultAgeSpread, island.dock, -1);
     }
     state.events.push({ kind: "arrive", family: fam });
   }
   housePeople(state);
-  // A flood is coming this year.
+  // A flood or a storm is coming this year.
   if (island.floodYears.has(year)) state.flood = { year, timer: 0, tiles: [], struck: false };
+  if (island.stormYears.has(year)) state.storm = { year, timer: 0, struck: false };
   // A new era.
-  if (state.era === 1 && people(state) >= BALANCE.eras.villagePeople && state.buildings.filter((b) => b.kind === "house" && active(b)).length >= BALANCE.eras.villageHouses) {
-    state.era = 2;
-    state.events.push({ kind: "era", era: 2 });
+  const next = eraNeeds(state.era + 1);
+  if (next && eraProgress(state, state.era + 1).every((p) => p.have >= p.need)) {
+    state.era++;
+    state.events.push({ kind: "era", era: state.era });
   }
+}
+
+type EraNeed = (typeof BALANCE.eras)[number];
+
+function eraNeeds(era: number): EraNeed | undefined {
+  return BALANCE.eras[era];
+}
+
+/** What the next era needs and what the village has: people, houses, and each named building. */
+export interface EraRequirement {
+  readonly what: "people" | "houses" | BuildingKind;
+  readonly have: number;
+  readonly need: number;
+}
+
+export function eraProgress(state: SimState, era: number): EraRequirement[] {
+  const n = eraNeeds(era);
+  if (!n) return [];
+  const out: EraRequirement[] = [];
+  if (n.people > 0) out.push({ what: "people", have: people(state), need: n.people });
+  if (n.houses > 0) out.push({ what: "houses", have: countActive(state, "house"), need: n.houses });
+  for (const k of n.buildings as readonly BuildingKind[]) out.push({ what: k, have: Math.min(1, countActive(state, k)), need: 1 });
+  return out;
 }
 
 /** Tiles a flood reaches: the flood plain, except where a levee holds the river back. */
@@ -312,7 +407,7 @@ function stepFlood(island: Island, state: SimState, inYear: number): void {
     let losses = 0;
     for (const tile of tiles) {
       const b = buildingAt(state, tile);
-      if (b && b.kind !== "dock" && b.kind !== "levee" && b.ruin === 0) {
+      if (b && !SHIELDS.has(b.kind) && b.ruin === 0) {
         ruin(state, b);
         losses++;
         state.events.push({ kind: "ruined", tile, building: b.kind });
@@ -322,16 +417,98 @@ function stepFlood(island: Island, state: SimState, inYear: number): void {
         if (state.treeState[k] === TreeState.Alive && (state.treeAge[k] ?? 0) < BALANCE.floods.saplingYears * TPY) state.treeState[k] = TreeState.None;
       }
     }
-    state.floodLosses[String(f.year)] = losses;
+    state.losses[`flood:${f.year}`] = losses;
     state.events.push({ kind: "flood", year: f.year, losses });
   }
   if (f.timer >= BALANCE.floods.durationTicks) state.flood = null;
 }
 
+function stepStorm(island: Island, state: SimState, rng: Random, inYear: number): void {
+  const st = state.storm;
+  if (!st) return;
+  st.timer++;
+  if (!st.struck && inYear >= BALANCE.storms.peakTick) {
+    st.struck = true;
+    let losses = 0;
+    for (const tile of stormTiles(island, state)) {
+      const b = buildingAt(state, tile);
+      if (b && !SHIELDS.has(b.kind) && b.ruin === 0 && rng.next() < BALANCE.storms.ruinChance) {
+        ruin(state, b);
+        losses++;
+        state.events.push({ kind: "ruined", tile, building: b.kind });
+      }
+      for (let s = 0; s < SLOTS; s++) {
+        const k = slotIndex(tile, s);
+        if (matureTree(state, k) && state.treeClaim[k] === -1 && rng.next() < BALANCE.storms.treeTopple) {
+          state.treeState[k] = TreeState.Falling;
+          state.treeTimer[k] = BALANCE.trees.fallTicks;
+        }
+      }
+    }
+    state.losses[`storm:${st.year}`] = losses;
+    state.events.push({ kind: "storm", year: st.year, losses });
+  }
+  if (st.timer >= BALANCE.storms.durationTicks) state.storm = null;
+}
+
+function ignite(state: SimState, b: Building): void {
+  b.fire = BALANCE.fires.burnTicks;
+  for (const v of state.villagers) if (v.job === b.id) release(state, v);
+  b.workers = [];
+}
+
+function stepFire(island: Island, state: SimState, rng: Random, inYear: number): void {
+  const F = BALANCE.fires;
+  const year = yearOf(state);
+  if (inYear === F.startTick && island.fireYears.has(year)) {
+    const risk = state.buildings.filter((b) => fireRisk(island, state, b));
+    state.losses[`fire:${year}`] = 0;
+    const first = risk[Math.floor(rng.next() * risk.length)];
+    if (first) {
+      ignite(state, first);
+      state.fireYear = year;
+      state.events.push({ kind: "fire", year, tile: first.tile });
+    } else state.events.push({ kind: "fireStopped", year });
+  }
+  if (!state.fireYear) return;
+  const burning = state.buildings.filter((b) => b.fire > 0);
+  for (const b of burning) {
+    b.fire--;
+    if (b.fire % F.spreadTicks === 0) {
+      for (const o of state.buildings) {
+        if (o.fire > 0 || island.grid.distance(o.tile, b.tile) !== 1 || !fireRisk(island, state, o)) continue;
+        if (rng.next() < F.spreadChance) ignite(state, o);
+      }
+    }
+    if (b.fire === 0) {
+      ruin(state, b);
+      const key = `fire:${state.fireYear}`;
+      state.losses[key] = (state.losses[key] ?? 0) + 1;
+      state.events.push({ kind: "ruined", tile: b.tile, building: b.kind });
+    }
+  }
+  if (!state.buildings.some((b) => b.fire > 0)) {
+    state.events.push({ kind: "fireOut", year: state.fireYear, losses: state.losses[`fire:${state.fireYear}`] ?? 0 });
+    state.fireYear = 0;
+  }
+}
+
+function stepBlight(island: Island, state: SimState, inYear: number): void {
+  const year = yearOf(state);
+  if (inYear !== BALANCE.blights.tick || !island.blightYears.has(year)) return;
+  const hit = state.buildings.filter((b) => blightRisk(island, state, b));
+  for (const b of hit) {
+    b.blight = true;
+    b.growth = 0;
+  }
+  state.losses[`blight:${year}`] = hit.length;
+  state.events.push({ kind: "blight", year, losses: hit.length });
+}
+
 function winter(island: Island, state: SimState): void {
   const year = yearOf(state);
   const harsh = island.harshWinters.has(year);
-  const factor = harsh ? BALANCE.economy.harshWinterFactor : 1;
+  const factor = (harsh ? BALANCE.economy.harshWinterFactor : 1) * (1 - state.mods.hardy);
   const folk = state.villagers.filter((v) => v.phase !== "leave");
   const homes = new Set(folk.map((v) => v.home).filter((h) => h >= 0));
   const needFood = folk.length * BALANCE.economy.foodPerPerson * factor;
@@ -344,11 +521,16 @@ function winter(island: Island, state: SimState): void {
   const shortWood = needWood - wood;
   const homeless = folk.filter((v) => v.home < 0).length;
   const P = BALANCE.people;
-  const wells = Math.min(P.maxWells, state.buildings.filter((b) => b.kind === "well" && active(b)).length);
+  const wells = Math.min(P.maxWells, countActive(state, "well"));
+  const E = BALANCE.economy;
+  const bakeries = Math.min(E.maxBakeries, state.buildings.filter((b) => b.kind === "bakery" && active(b) && b.workers.length > 0).length);
+  // Tools wear out with use.
+  const workers = folk.filter((v) => v.job >= 0).length;
+  state.resources.tools = Math.max(0, state.resources.tools - Math.floor(workers / E.workersPerToolWear));
   if (shortFood <= 0 && shortWood <= 0 && homeless === 0) {
-    state.happiness += P.contentGain + wells * P.wellGain;
+    state.happiness += P.contentGain + wells * P.wellGain + bakeries * E.bakeryHappiness;
   } else {
-    const cold = shortFood / (BALANCE.economy.foodPerPerson * factor) + shortWood / (BALANCE.economy.woodPerHouse * factor);
+    const cold = shortFood / Math.max(1, BALANCE.economy.foodPerPerson * factor) + shortWood / Math.max(1, BALANCE.economy.woodPerHouse * factor);
     state.happiness -= cold * P.hungerPenalty + homeless * P.homelessPenalty;
   }
   state.happiness = Math.max(0, Math.min(P.happinessMax, state.happiness));
@@ -392,7 +574,7 @@ function assignJobs(island: Island, state: SimState): void {
     let best: Building | undefined;
     let bestScore = Infinity;
     for (const b of state.buildings) {
-      if (b.ruin > 0) continue;
+      if (b.ruin > 0 || b.fire > 0) continue;
       const def = BUILDINGS[b.kind];
       const open = b.built ? def.workers - b.workers.length : BALANCE.villagers.buildersPerSite - b.workers.length;
       if (open <= 0) continue;
@@ -444,12 +626,14 @@ function goHome(island: Island, state: SimState, v: Villager): void {
   if (v.at !== target) walkTo(v, searchPath(island, v.at, (t) => t === target));
 }
 
-export type BuildingStatus = "ok" | "building" | "ruin" | "noTrees" | "noRoom" | "noWorkers" | "full";
+export type BuildingStatus = "ok" | "building" | "ruin" | "burning" | "blight" | "noTrees" | "noRoom" | "noWorkers" | "full" | "noMill" | "noInput" | "noSale";
 
 /** Why a building is not producing, for the badge over it. */
 export function buildingStatus(island: Island, state: SimState, b: Building): BuildingStatus {
   if (b.ruin > 0) return "ruin";
+  if (b.fire > 0) return "burning";
   if (!b.built) return "building";
+  if (b.blight) return "blight";
   const def = BUILDINGS[b.kind];
   if (def.workers > 0 && b.workers.length === 0) return "noWorkers";
   const { grid } = island;
@@ -463,6 +647,12 @@ export function buildingStatus(island: Island, state: SimState, b: Building): Bu
   if ((b.kind === "farm" || b.kind === "fisher") && state.resources.food >= storage(state)) return "full";
   if (b.kind === "woodcutter" && state.resources.wood >= storage(state)) return "full";
   if (b.kind === "quarry" && state.resources.stone >= storage(state)) return "full";
+  const E = BALANCE.economy;
+  if (b.kind === "bakery" && !workingMillNear(island, state, b.tile, E.bakeryMillRange)) return "noMill";
+  if (b.kind === "bakery" && state.resources.food < E.bakeIn) return "noInput";
+  if (b.kind === "workshop" && (state.resources.wood < E.toolWood || state.resources.stone < E.toolStone)) return "noInput";
+  if (b.kind === "workshop" && state.resources.tools >= storage(state)) return "full";
+  if (b.kind === "market" && !saleable(state)) return "noSale";
   return "ok";
 }
 
@@ -482,7 +672,7 @@ function forage(island: Island, state: SimState, v: Villager): void {
       return;
     case "go":
       v.phase = "act";
-      v.timer = V.forageTicks;
+      v.timer = jobTicks(state, V.forageTicks);
       return;
     case "act":
       if (--v.timer > 0) return;
@@ -536,7 +726,7 @@ function builder(island: Island, state: SimState, v: Villager, site: Building): 
         v.phase = "seek";
         return;
       }
-      site.work--;
+      site.work -= workSpeed(state) * state.mods.build;
       if (site.work <= 0) complete(state, site);
       return;
     case "deliver":
@@ -546,6 +736,58 @@ function builder(island: Island, state: SimState, v: Villager, site: Building): 
       return;
     default:
       v.phase = "seek";
+  }
+}
+
+/** The fullest raw resource, if the market may sell some of it. */
+function saleable(state: SimState): Resource | null {
+  const E = BALANCE.economy;
+  const cap = storage(state);
+  let best: Resource | null = null;
+  for (const r of ["wood", "food", "stone"] as const) {
+    const n = state.resources[r];
+    if (n >= E.sellAmount && n >= cap * E.sellShare && (!best || n > state.resources[best])) best = r;
+  }
+  return best;
+}
+
+/**
+ * Workshops turn one thing into another at the building: the worker walks there, takes the
+ * inputs from the store (they are counted at once), works, and carries the product to the store.
+ */
+function craft(island: Island, state: SimState, v: Villager, b: Building): void {
+  const E = BALANCE.economy;
+  const r = state.resources;
+  if (v.phase === "seek") {
+    v.phase = "go";
+    walkTo(v, searchPath(island, v.at, (t) => t === b.tile));
+    return;
+  }
+  if (v.phase === "go") {
+    let ticks = 0;
+    if (b.kind === "bakery" && workingMillNear(island, state, b.tile, E.bakeryMillRange) && r.food >= E.bakeIn) {
+      r.food -= E.bakeIn;
+      ticks = E.bakeTicks;
+    } else if (b.kind === "workshop" && r.wood >= E.toolWood && r.stone >= E.toolStone && r.tools < storage(state)) {
+      r.wood -= E.toolWood;
+      r.stone -= E.toolStone;
+      ticks = E.toolTicks;
+    } else if (b.kind === "market") {
+      const sell = saleable(state);
+      if (sell) {
+        r[sell] -= E.sellAmount;
+        ticks = E.marketTicks;
+      }
+    }
+    if (ticks === 0) return wait(v);
+    v.phase = "act";
+    v.timer = jobTicks(state, ticks);
+    return;
+  }
+  if (v.phase === "act" && --v.timer <= 0) {
+    if (b.kind === "bakery") deliverPhase(island, state, v, "food", E.bakeOut);
+    else if (b.kind === "workshop") deliverPhase(island, state, v, "tools", E.toolsOut);
+    else deliverPhase(island, state, v, "gold", Math.round(E.goldPerSale * state.mods.trade));
   }
 }
 
@@ -594,7 +836,7 @@ function work(island: Island, state: SimState, v: Villager, b: Building): void {
         walkTo(v, path);
       } else if (v.phase === "go") {
         v.phase = "act";
-        v.timer = V.chopTicks;
+        v.timer = jobTicks(state, V.chopTicks);
       } else if (v.phase === "act" && --v.timer <= 0) {
         const k = slotIndex(v.goalTile, v.goalSlot);
         state.treeClaim[k] = -1;
@@ -624,7 +866,7 @@ function work(island: Island, state: SimState, v: Villager, b: Building): void {
         walkTo(v, path);
       } else if (v.phase === "go") {
         v.phase = "act";
-        v.timer = V.plantTicks;
+        v.timer = jobTicks(state, V.plantTicks);
       } else if (v.phase === "act" && --v.timer <= 0) {
         const k = slotIndex(v.goalTile, v.goalSlot);
         state.treeClaim[k] = -1;
@@ -645,7 +887,8 @@ function work(island: Island, state: SimState, v: Villager, b: Building): void {
         walkTo(v, searchPath(island, v.at, (t) => t === b.tile));
       } else if (v.phase === "go") v.phase = "act";
       else if (v.phase === "act") {
-        b.growth += state.mods.farm / BALANCE.economy.farmTicksPerHarvest;
+        if (b.blight) return;
+        b.growth += (state.mods.farm * workSpeed(state)) / BALANCE.economy.farmTicksPerHarvest;
         if (b.growth >= 1) {
           b.growth -= 1;
           const mill = workingMillNear(island, state, b.tile) ? BALANCE.economy.millBonus : 0;
@@ -657,20 +900,27 @@ function work(island: Island, state: SimState, v: Villager, b: Building): void {
       return;
     }
     case "fisher":
+    case "harbour":
     case "quarry": {
-      const fisher = b.kind === "fisher";
+      const fisher = b.kind !== "quarry";
       if (v.phase === "seek") {
         v.phase = "go";
         walkTo(v, searchPath(island, v.at, (t) => t === b.tile));
       } else if (v.phase === "go") {
         v.phase = "act";
-        v.timer = fisher ? V.fishTicks : V.quarryTicks;
+        v.timer = jobTicks(state, fisher ? V.fishTicks : V.quarryTicks);
       } else if (v.phase === "act" && --v.timer <= 0) {
-        if (fisher) deliverPhase(island, state, v, "food", BALANCE.economy.fishFood);
+        if (b.kind === "harbour") deliverPhase(island, state, v, "food", BALANCE.economy.harbourFood);
+        else if (fisher) deliverPhase(island, state, v, "food", BALANCE.economy.fishFood);
         else deliverPhase(island, state, v, "stone", BALANCE.economy.stoneLoad);
       }
       return;
     }
+    case "bakery":
+    case "workshop":
+    case "market":
+      craft(island, state, v, b);
+      return;
     case "mill": {
       if (v.phase === "seek") {
         v.phase = "go";

@@ -27,8 +27,13 @@ declare global {
       suggest: (kind: string) => number;
       /** Run the sim fast (tests): advance `years` without rendering. */
       skip: (years: number) => void;
-      /** Tiles glowing with a flood warning. */
+      /** Tiles glowing with a disaster warning. */
       glowTiles: () => number;
+      /** Screen point of a villager (tests), and villager ids. */
+      villagerPoint: (id: number) => { x: number; y: number } | null;
+      villagers: () => number[];
+      /** Test hook: put resources in store and set the era (to reach late content quickly). */
+      grant: (res: Partial<Record<string, number>>, era?: number) => void;
     };
   }
 }
@@ -71,6 +76,7 @@ async function main(): Promise<void> {
   try {
     scene = IslandScene.create(sceneHost, game.island, {
       onTileTap: (tile, x, y) => game.tapTile(tile, x, y),
+      onVillagerTap: (id) => game.selectVillager(id),
       onBackgroundTap: () => game.closeMenu(),
     });
     scene.setInsets(TOP_INSET, BOTTOM_INSET);
@@ -99,6 +105,9 @@ async function main(): Promise<void> {
     suggest: (kind) => game.suggest(kind),
     skip: (years) => game.skip(years),
     glowTiles: () => Array.from(game.floodGlow() ?? []).filter((g) => g > 0).length,
+    villagerPoint: (id) => (scene ? scene.villagerScreenPoint(id) : null),
+    villagers: () => game.sim.state.villagers.map((v) => v.id),
+    grant: (res, era) => game.grant(res, era),
   };
 
   saves.startAutosave({ intervalMs: AUTOSAVE_INTERVAL_MS, getData: () => game.saveData(), document, window });
@@ -126,6 +135,9 @@ async function main(): Promise<void> {
         selected: v.menu ? v.menu.tile : -1,
         hint: v.hint ? v.hint.tile : -1,
         glow: game.floodGlow(),
+        danger: v.danger,
+        villager: game.selectedVillager,
+        follow: game.followId >= 0,
       });
     }
     requestAnimationFrame(frame);

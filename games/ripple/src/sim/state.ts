@@ -1,7 +1,7 @@
 import { BALANCE } from "../content/balance";
 import type { Island } from "./island";
 import { treeGround } from "./island";
-import { Terrain, TreeState, type Building, type Flood, type Resources, type RunMods, type SimEvent, type Villager } from "./types";
+import { Terrain, TreeState, type Building, type Disaster, type Flood, type Resources, type RunMods, type SimEvent, type Storm, type Villager } from "./types";
 
 /** A random source (the run's seeded generator). */
 export interface Random {
@@ -34,19 +34,29 @@ export interface SimState {
   /** Footpath wear per tile. */
   wear: number[];
   flood: Flood | null;
+  storm: Storm | null;
+  /** Year of the fire burning now (0: none). */
+  fireYear: number;
   /** Index of the next newcomer family in the island's list. */
   nextFamily: number;
   /** Quests done (ids) and the Chrono energy they earned. */
   questsDone: string[];
   questChrono: number;
-  /** Buildings lost to each year's flood, and families who left, by year. */
-  floodLosses: Record<string, number>;
+  /** Buildings (or harvests) lost to each disaster, keyed `kind:year`; families who left, by year. */
+  losses: Record<string, number>;
   departures: Record<string, string[]>;
+  /** The year each family (last) arrived. */
+  arrivals: Record<string, number>;
   /** Most people the island has held. */
   peakPeople: number;
   ended: null | "finished" | "collapse";
   /** Events since the last drain (not part of snapshots). */
   events: SimEvent[];
+}
+
+/** Buildings or harvests a disaster took in a given year (undefined: it has not struck yet). */
+export function lossesOf(state: SimState, kind: Disaster, year: number): number | undefined {
+  return state.losses[`${kind}:${year}`];
 }
 
 export function slotIndex(tile: number, slot: number): number {
@@ -99,7 +109,7 @@ export function newVillager(state: SimState, family: string, age: number, tile: 
 }
 
 export function addBuilding(state: SimState, kind: Building["kind"], tile: number, built: boolean, hauls: number, work: number): Building {
-  const b: Building = { id: state.nextId++, kind, tile, built, hauls, work, workers: [], growth: 0, ruin: 0 };
+  const b: Building = { id: state.nextId++, kind, tile, built, hauls, work, workers: [], growth: 0, ruin: 0, level: 1, fire: 0, blight: false };
   state.buildings.push(b);
   state.tileBuilding[tile] = b.id;
   return b;
@@ -114,7 +124,7 @@ export function createState(island: Island, mods: RunMods, rng: Random): SimStat
   const state: SimState = {
     tick: 0,
     mods,
-    resources: { wood: BALANCE.start.wood + mods.startWood, food: BALANCE.start.food + mods.startFood, stone: BALANCE.start.stone },
+    resources: { wood: BALANCE.start.wood + mods.startWood, food: BALANCE.start.food + mods.startFood, stone: BALANCE.start.stone, tools: mods.startTools, gold: 0 },
     happiness: BALANCE.people.happinessStart,
     era: 1,
     treeState: new Array<number>(n).fill(TreeState.None),
@@ -127,11 +137,14 @@ export function createState(island: Island, mods: RunMods, rng: Random): SimStat
     nextId: 1,
     wear: new Array<number>(grid.size).fill(0),
     flood: null,
+    storm: null,
+    fireYear: 0,
     nextFamily: 1,
     questsDone: [],
     questChrono: 0,
-    floodLosses: {},
+    losses: {},
     departures: {},
+    arrivals: {},
     peakPeople: 0,
     ended: null,
     events: [],
@@ -148,6 +161,7 @@ export function createState(island: Island, mods: RunMods, rng: Random): SimStat
   }
   addBuilding(state, "dock", island.dock, true, 0, 0);
   const founders = island.def.families[0] ?? "hale";
+  state.arrivals[founders] = BALANCE.time.startYear;
   const { adults, children } = BALANCE.start;
   for (let a = 0; a < adults; a++) newVillager(state, founders, BALANCE.villagers.adultAgeMin + rng.next() * BALANCE.villagers.adultAgeSpread, island.dock, -1);
   for (let c = 0; c < children; c++) newVillager(state, founders, rng.next() * BALANCE.villagers.workAge, island.dock, -1);

@@ -2,7 +2,7 @@
  * Every sound in Ripple is synthesised here with Web Audio (no audio files, nothing to license).
  * Short, soft and woody: the village should sound like a music box, not an arcade.
  */
-export type Sound = "chop" | "hammer" | "built" | "coin" | "quest" | "era" | "flood" | "rewind" | "winter" | "leave" | "arrive" | "tap" | "deny" | "plant" | "fanfare";
+export type Sound = "chop" | "hammer" | "built" | "coin" | "quest" | "era" | "flood" | "rewind" | "winter" | "leave" | "arrive" | "tap" | "deny" | "plant" | "fanfare" | "storm" | "fire";
 
 /** Shortest gap between two plays of the same sound (seconds), so busy villages do not roar. */
 const MIN_GAP: Readonly<Record<Sound, number>> = {
@@ -21,6 +21,8 @@ const MIN_GAP: Readonly<Record<Sound, number>> = {
   deny: 0.2,
   plant: 0.15,
   fanfare: 1,
+  storm: 2,
+  fire: 1.5,
 };
 
 const MASTER = 0.5;
@@ -117,6 +119,16 @@ export class Synth {
         break;
       case "winter":
         this.swell(now, 1.6, 1800, 0.08);
+        break;
+      case "storm":
+        // Howling wind, then a roll of thunder.
+        this.swell(now, 2.6, 600, 0.22);
+        this.thock(now + 0.6, 55, 0.6, 0.35, 160);
+        break;
+      case "fire":
+        // Crackling: a burst of short, bright snaps over a low roar.
+        this.swell(now, 1.4, 900, 0.1);
+        for (let k = 0; k < 7; k++) this.noiseHit(now + k * 0.11 + Math.random() * 0.05, 0.03, 2600 + Math.random() * 1800, 0.12);
         break;
       case "leave":
         [523, 440, 349].forEach((f, k) => this.tone(now + k * 0.18, f, 0.5, 0.09, "triangle"));

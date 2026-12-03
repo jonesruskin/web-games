@@ -63,7 +63,7 @@ export const BALANCE = {
     chopTicks: 14,
     plantTicks: 10,
     fishTicks: 26,
-    quarryTicks: 24,
+    quarryTicks: 20,
     haulTicks: 4,
     /** Adults with no job forage near home (berries, or deadwood when wood runs lower than food): steps per basket, its yield, range in tiles. */
     forageTicks: 12,
@@ -72,7 +72,7 @@ export const BALANCE = {
     /** Builders per construction site. */
     buildersPerSite: 2,
     /** Most villagers on an island (keeps the sim light). */
-    max: 90,
+    max: 120,
   },
 
   economy: {
@@ -85,7 +85,7 @@ export const BALANCE = {
     /** A fisher's catch. */
     fishFood: 4,
     /** A quarry worker's load. */
-    stoneLoad: 3,
+    stoneLoad: 4,
     /** Farm: work steps for one harvest with one farmer, and the food it gives. */
     farmTicksPerHarvest: 60,
     farmHarvestFood: 8,
@@ -101,6 +101,39 @@ export const BALANCE = {
     storehouseStorage: 120,
     /** Share of a finished building's cost returned when it is pulled down. */
     demolishRefund: 0.5,
+    /** Bakery: takes this much food from the store and bakes it into `bakeOut` (needs a working mill nearby). */
+    bakeIn: 3,
+    bakeOut: 7,
+    bakeTicks: 30,
+    bakeryMillRange: 2,
+    /** Each working bakery adds this to a content winter's happiness (up to `maxBakeries`). */
+    bakeryHappiness: 2,
+    maxBakeries: 3,
+    /** Workshop: wood and stone in, tools out. */
+    toolWood: 2,
+    toolStone: 1,
+    toolsOut: 3,
+    toolTicks: 30,
+    /** With tools in store every job goes this much faster; each winter one tool wears out per this many workers. */
+    toolSpeed: 1.35,
+    workersPerToolWear: 40,
+    /** A school makes every job this much faster (learning). */
+    schoolSpeed: 1.15,
+    /** Market: sells this much of the fullest resource (once it fills this share of storage) for gold. */
+    sellAmount: 10,
+    goldPerSale: 3,
+    sellShare: 0.6,
+    marketTicks: 30,
+    /** Harbour: a bigger catch than a fisher's hut, and boats bring newcomers more often. */
+    harbourFood: 7,
+    harbourArrival: 0.1,
+  },
+
+  houses: {
+    /** A cottage holds `BUILDINGS.house.residents`; a townhouse (Town era upgrade) holds this many. */
+    townhouseResidents: 8,
+    upgradeWood: 8,
+    upgradeStone: 12,
   },
 
   /** Weights for suggested building spots (tutorial hints and bots). */
@@ -139,6 +172,36 @@ export const BALANCE = {
     leaveHappiness: 45,
   },
 
+  storms: {
+    /** The storm peaks at this step of its year and lasts this long. */
+    peakTick: 20,
+    durationTicks: 26,
+    /** Coastal land within this many tiles of a sea wall, or of the lighthouse, is sheltered. */
+    seawallReach: 2,
+    lighthouseReach: 4,
+    /** Share of grown trees on unsheltered coast the storm blows down, and chance it wrecks each unsheltered building. */
+    treeTopple: 0.5,
+    ruinChance: 0.6,
+  },
+
+  fires: {
+    /** The step of its year a fire breaks out, how long a building burns, how often flames jump. */
+    startTick: 12,
+    burnTicks: 18,
+    spreadTicks: 6,
+    spreadChance: 0.35,
+    /** Buildings within this many tiles of a well never catch fire. */
+    wellReach: 2,
+  },
+
+  blights: {
+    /** The step of its year blight strikes. It spreads between neighbouring farms; a lone farm is safe. */
+    tick: 10,
+  },
+
+  /** Disaster warnings glow on the island this many years ahead. */
+  warnYears: 2,
+
   floods: {
     /** The flood rises over this many steps, then falls. */
     durationTicks: 30,
@@ -154,10 +217,19 @@ export const BALANCE = {
     ruinYears: 8,
   },
 
-  eras: {
-    /** People and houses needed for the Village era. */
-    villagePeople: 14,
-    villageHouses: 4,
+  /** What each era needs: people, houses, and buildings standing (one of each). Index = era. */
+  eras: [
+    { people: 0, houses: 0, buildings: [] },
+    { people: 0, houses: 0, buildings: [] },
+    { people: 14, houses: 4, buildings: [] },
+    { people: 30, houses: 0, buildings: ["mill", "bakery"] },
+    { people: 55, houses: 0, buildings: ["school", "market"] },
+  ],
+
+  /** The clock tower: rewinds it gives once, and years of foresight it adds. */
+  clocktower: {
+    charges: 1,
+    foresight: 15,
   },
 
   timeline: {
@@ -183,8 +255,9 @@ export const BALANCE = {
     perBuilding: 4,
     perFamily: 25,
     perQuest: 30,
-    /** Bonus for reaching the final year rather than collapsing. */
+    /** Bonus for reaching the final year rather than collapsing, and for a finished wonder. */
     finished: 100,
+    wonder: 400,
     /** Legacy points per Chrono energy earned. */
     pointsPerChrono: 25,
   },

@@ -3,15 +3,16 @@ import { BUILDINGS } from "../content/buildings";
 import { searchPath, type Island } from "./island";
 import { addBuilding, slotIndex, type SimState } from "./state";
 import { RESOURCES, Terrain, TreeState, type BuildingKind } from "./types";
-import { buildingAt, clearTrees, floodTiles, removeBuilding } from "./world";
+import { buildingAt, clearTrees, countActive, fireRisk, floodTiles, removeBuilding, sheltered, wellCovered } from "./world";
 
-export type PlaceProblem = "era" | "cost" | "site" | "occupied";
+export type PlaceProblem = "era" | "cost" | "site" | "occupied" | "limit";
 
 /** Why a building cannot go on a tile, or null if it can. */
 export function placeProblem(island: Island, state: SimState, kind: BuildingKind, tile: number): PlaceProblem | null {
   const def = BUILDINGS[kind];
   if (def.era > state.era || def.era < 1) return "era";
   if (tile < 0 || tile >= island.grid.size) return "site";
+  if (def.limit > 0 && state.buildings.filter((b) => b.kind === kind && b.ruin === 0).length >= def.limit) return "limit";
   if (buildingAt(state, tile)) return "occupied";
   if (!siteOk(island, kind, tile)) return "site";
   for (const r of RESOURCES) if ((def.cost[r] ?? 0) > state.resources[r]) return "cost";
@@ -60,6 +61,55 @@ export function demolish(state: SimState, tile: number): boolean {
 }
 
 /**
+ * How many buildings a defence placed on `tile` would newly protect: a levee from floods, a sea
+ * wall or the lighthouse from storms, a well from fire. 0 for anything else. Shown in the build
+ * menu, so the player sees the payoff before paying.
+ */
+export function protects(island: Island, state: SimState, kind: BuildingKind, tile: number): number {
+  const { grid } = island;
+  const within = (r: number, test: (b: NonNullable<ReturnType<typeof buildingAt>>) => boolean) =>
+    state.buildings.filter((b) => b.ruin === 0 && b.tile !== tile && grid.distance(b.tile, tile) <= r && test(b)).length;
+  switch (kind) {
+    case "levee": {
+      const flood = new Set(floodTiles(island, state));
+      return within(BALANCE.floods.leveeReach, (b) => flood.has(b.tile) && b.kind !== "levee");
+    }
+    case "seawall":
+    case "lighthouse": {
+      const reach = kind === "seawall" ? BALANCE.storms.seawallReach : BALANCE.storms.lighthouseReach;
+      return within(reach, (b) => island.shore[b.tile] === 1 && !SHIELD_KINDS.has(b.kind) && !sheltered(island, state, b.tile));
+    }
+    case "well":
+      return within(BALANCE.fires.wellReach + state.mods.wellReach, (b) => b.built && fireRisk(island, state, b));
+    default:
+      return 0;
+  }
+}
+
+const SHIELD_KINDS: ReadonlySet<BuildingKind> = new Set<BuildingKind>(["dock", "levee", "seawall", "lighthouse"]);
+
+/** Why a house cannot become a townhouse, or null if it can. */
+export function upgradeProblem(state: SimState, tile: number): "era" | "cost" | "site" | null {
+  const b = buildingAt(state, tile);
+  if (!b || b.kind !== "house" || !b.built || b.ruin > 0 || b.level > 1) return "site";
+  if (state.era < BUILDINGS.workshop.era) return "era";
+  const H = BALANCE.houses;
+  if (state.resources.wood < H.upgradeWood || state.resources.stone < H.upgradeStone) return "cost";
+  return null;
+}
+
+/** Rebuild a cottage as a townhouse: twice the beds on the same plot (Town era). */
+export function upgradeHouse(state: SimState, tile: number): boolean {
+  const b = buildingAt(state, tile);
+  if (!b || upgradeProblem(state, tile)) return false;
+  state.resources.wood -= BALANCE.houses.upgradeWood;
+  state.resources.stone -= BALANCE.houses.upgradeStone;
+  b.level = 2;
+  state.events.push({ kind: "upgraded", tile });
+  return true;
+}
+
+/**
  * A good free spot for a building, near the village: used for tutorial hints and by the bots.
  * Scores sites by walking distance from the dock plus what the building wants nearby.
  */
@@ -101,8 +151,15 @@ export function suggestSite(island: Island, state: SimState, kind: BuildingKind,
     if (kind === "farm" && island.floodPlain[tile]) score += S.silt;
     if (kind === "woodcutter") score += Math.min(S.treeTilesCap, near(tile, range, (t) => trees(t) > 0)) * S.treeTile + -trees(tile) * S.treeTile;
     if (kind === "forester") score += near(tile, range, (t) => trees(t) === 0 && island.initial.terrain[t] === Terrain.Meadow && !buildingAt(state, t)) * S.openTile;
-    if (kind === "farm" || kind === "house" || kind === "mill" || kind === "well" || kind === "storehouse") score -= trees(tile) * S.treeTile;
-    if (kind === "levee") score += near(tile, BALANCE.floods.leveeReach, (t) => flood.has(t) && !!buildingAt(state, t)) * S.protects;
+    if (kind !== "woodcutter" && kind !== "forester") score -= trees(tile) * S.treeTile;
+    if (kind === "levee" || kind === "seawall" || kind === "lighthouse" || kind === "well") score += protects(island, state, kind, tile) * S.protects;
+    // Disaster sense: keep farms apart (blight), cover burnable buildings with wells (fire), shelter the coast (storms).
+    if (riskAverse && kind === "farm") score -= near(tile, 1, (t) => buildingAt(state, t)?.kind === "farm") * S.floodRisk;
+    if (kind === "bakery" || kind === "mill") score += near(tile, BALANCE.economy.millRange, (t) => {
+      const k = buildingAt(state, t)?.kind;
+      return kind === "bakery" ? k === "mill" : k === "farm";
+    }) * S.protects;
+    if (riskAverse && kind !== "well" && !wellCovered(island, state, tile) && countActive(state, "well") > 0) score -= S.openTile;
     if (score > bestScore) {
       bestScore = score;
       best = tile;

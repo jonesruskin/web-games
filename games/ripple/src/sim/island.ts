@@ -1,6 +1,6 @@
 import { BALANCE } from "../content/balance";
 import { createGrid, type HexGrid } from "./hex";
-import { Terrain, type IslandDef } from "./types";
+import { Terrain, type Disaster, type IslandDef } from "./types";
 
 const NOT_RIVER = -1;
 
@@ -20,6 +20,9 @@ export interface Island {
   readonly riverside: Uint8Array;
   readonly floodYears: ReadonlySet<number>;
   readonly harshWinters: ReadonlySet<number>;
+  readonly stormYears: ReadonlySet<number>;
+  readonly fireYears: ReadonlySet<number>;
+  readonly blightYears: ReadonlySet<number>;
 }
 
 const MAP_CHARS: Readonly<Record<string, Terrain>> = {
@@ -103,6 +106,9 @@ export function parseIsland(def: IslandDef): Island {
     riverside,
     floodYears: new Set(def.floodYears),
     harshWinters: new Set(def.harshWinters),
+    stormYears: new Set(def.stormYears),
+    fireYears: new Set(def.fireYears),
+    blightYears: new Set(def.blightYears),
   };
 }
 
@@ -154,4 +160,18 @@ export function searchPath(island: Island, start: number, goal: (tile: number) =
 /** Path from `start` to `target`, or null if it cannot be reached. */
 export function pathTo(island: Island, start: number, target: number): number[] | null {
   return searchPath(island, start, (t) => t === target);
+}
+
+/** The years a disaster strikes this island. */
+export function disasterYears(island: Island, kind: Disaster): readonly number[] {
+  switch (kind) {
+    case "flood":
+      return island.def.floodYears;
+    case "storm":
+      return island.def.stormYears;
+    case "fire":
+      return island.def.fireYears;
+    case "blight":
+      return island.def.blightYears;
+  }
 }

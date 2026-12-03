@@ -18,6 +18,10 @@ describe("balance", () => {
     for (const r of runs.filter((x) => x.style !== "greedy")) expect(r.metrics.finished, `${r.style} ${r.seed}`).toBe(1);
   });
 
+  it("the late game opens up: careful players reach the Town era", () => {
+    for (const r of runs.filter((x) => x.style !== "greedy")) expect(r.milestones.town, `${r.style} ${r.seed}`).not.toBeNull();
+  });
+
   it("ignoring the floods costs buildings: greedy farming on the flood plain loses more than steady play", () => {
     const losses = (style: string) => runs.filter((r) => r.style === style).reduce((a, r) => a + (r.metrics.floodLosses ?? 0), 0);
     expect(losses("greedy")).toBeGreaterThan(losses("steady"));

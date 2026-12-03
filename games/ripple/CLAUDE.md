@@ -9,7 +9,7 @@ wins. If the GDD is unclear, ask the owner. Read the root `CLAUDE.md` too.
 
 ## How we work
 
-- One milestone at a time (GDD Section 13: R1 → R4; M0 was the abandoned first design). Don't start the next until the owner has
+- One milestone at a time (GDD Section 13: R1 → R4; M0 was the abandoned first design; R2 is current). Don't start the next until the owner has
   playtested the current one and said go.
 - Each milestone has `docs/milestones/R<n>.md`: plan first, then what was built, deviations, known
   issues and exact playtest steps. Keep `docs/CHANGELOG.md`, newest first.
@@ -17,7 +17,7 @@ wins. If the GDD is unclear, ask the owner. Read the root `CLAUDE.md` too.
 ## Folder layout
 
 ```
-src/sim/        pure live sim: island, state, world (villagers, trees, buildings, winters, floods),
+src/sim/        pure live sim: island, state, world (villagers, trees, buildings, chains, winters, disasters),
                 commands (build/demolish/suggestSite), quests, legacy, sim.ts (ticks, snapshots,
                 rewind, echoes). No DOM.
 src/content/    balance.ts (every number), buildings, quests, upgrades, islands, locale/en.json
@@ -25,7 +25,7 @@ src/render/     three.js diorama: heightfield terrain painted from live state, w
                 villagers, scaffolds, echoes, flood pools
 src/ui/         Preact HUD (App.tsx) and the Game controller (game.ts: time, menus, rewind, meta)
 src/audio/      synth.ts: every sound synthesised with Web Audio
-src/platform/   boot + save schema (v2), glue to packages/platform
+src/platform/   boot + save schema (v3), glue to packages/platform
 tools/balance/  headless bots (steady, greedy, rewinder): `pnpm --filter ripple balance --players 30`
                 writes tools/balance/out/report.html
 tools/assets/   fetch_textures.py: downloads the CC0 Poly Haven textures into public/textures

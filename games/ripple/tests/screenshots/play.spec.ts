@@ -51,7 +51,15 @@ async function build(page: Page, kind: string) {
   expect(tile, `a spot for ${kind}`).toBeGreaterThanOrEqual(0);
   await tapTile(page, tile);
   await expect(page.getByTestId("build-menu")).toBeVisible({ timeout: 30_000 });
-  await page.getByTestId(`build-${kind}`).click();
+  const option = page.getByTestId(`build-${kind}`);
+  if (!(await option.isVisible())) {
+    // The menu has tabs (homes, food, industry, defence): find the one with this building.
+    for (const tab of await page.locator("[data-testid^=tab-]").all()) {
+      await tab.click();
+      if (await option.isVisible()) break;
+    }
+  }
+  await option.click();
   await expect(page.getByTestId("build-menu")).toBeHidden();
 }
 
@@ -143,6 +151,34 @@ test.describe("play a timeline", () => {
     expect(after.charges).toBe(before.charges - 1);
     await page.waitForTimeout(SETTLE_MS);
     await page.screenshot({ path: join(OUTPUT, "play-rewound.png") });
+
+    // Tap a villager: their card tells their story, and the camera can follow them.
+    const id = await page.evaluate(() => window.__ripple!.villagers()[0]);
+    await page.waitForTimeout(SETTLE_MS);
+    const vp = await page.evaluate((v) => window.__ripple?.villagerPoint(v ?? -1), id);
+    expect(vp).toBeTruthy();
+    await page.mouse.click(vp!.x, vp!.y);
+    await expect(page.getByTestId("villager-card")).toBeVisible();
+    await checkLayout(page, 1080, 607);
+    await page.screenshot({ path: join(OUTPUT, "play-villager.png") });
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("villager-card")).toBeHidden();
+
+    // The City era: the late buildings stand on the island (granted, so the test stays short).
+    await page.evaluate(() => window.__ripple?.grant({ wood: 900, stone: 900, gold: 300, tools: 60, food: 300 }, 4));
+    for (const kind of ["workshop", "market", "school", "lighthouse", "clocktower", "wonder"]) await build(page, kind);
+    await page.evaluate(() => window.__ripple?.skip(12));
+    const s2 = await page.evaluate(() => window.__ripple!.state());
+    expect(s2.buildings.filter((b) => b.built && ["clocktower", "wonder", "lighthouse"].includes(b.kind)).length).toBeGreaterThanOrEqual(2);
+    await page.waitForTimeout(SETTLE_MS);
+    await page.screenshot({ path: join(OUTPUT, "play-city.png") });
+
+    // The Chronicle lists what this player has discovered.
+    await page.getByTestId("chronicle-btn").click();
+    await expect(page.getByTestId("chronicle")).toBeVisible();
+    await checkLayout(page, 1080, 607);
+    await page.screenshot({ path: join(OUTPUT, "play-chronicle.png") });
+    await page.getByTestId("chronicle-close").click();
 
     // Play on to the end of the timeline.
     await page.evaluate(() => window.__ripple?.skip(220));

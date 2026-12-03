@@ -97,12 +97,12 @@ describe("sim", () => {
     expect([TreeState.None, TreeState.Alive]).toContain(sim.state.treeState[k]);
   });
 
-  it("a guided village grows, reaches the Village era and lives to 2100", () => {
+  it("a guided village grows through the eras and lives to 2100", () => {
     const sim = runBot(2, BALANCE.time.endYear - BALANCE.time.startYear + 1);
     expect(sim.state.ended).toBe("finished");
-    expect(sim.state.era).toBe(2);
-    expect(people(sim.state)).toBeGreaterThan(BALANCE.eras.villagePeople);
-    expect(builtCount(sim.state, "house")).toBeGreaterThanOrEqual(BALANCE.eras.villageHouses);
+    expect(sim.state.era).toBeGreaterThanOrEqual(3);
+    expect(people(sim.state)).toBeGreaterThan(BALANCE.eras[2]?.people ?? 0);
+    expect(builtCount(sim.state, "house")).toBeGreaterThanOrEqual(BALANCE.eras[2]?.houses ?? 0);
   });
 
   it("a neglected village never grows: foragers scrape by until the founders retire", () => {
@@ -212,8 +212,8 @@ describe("sim", () => {
 
   it("every building can be placed somewhere on the island", () => {
     const sim = new Sim(island, BASE_MODS, 1);
-    sim.state.era = 2;
-    sim.state.resources = { wood: 999, food: 999, stone: 999 };
+    sim.state.era = 4;
+    sim.state.resources = { wood: 999, food: 999, stone: 999, tools: 99, gold: 999 };
     for (const kind of Object.keys(BUILDINGS) as BuildingKind[]) {
       if (kind === "dock") continue;
       expect(suggestSite(island, sim.state, kind), kind).toBeGreaterThanOrEqual(0);

@@ -2,6 +2,18 @@
 
 Newest first.
 
+## R2 — depth: four eras, production chains, disasters with counterplay (2026-12-03)
+
+- Town and City eras (era requirements shown as a checklist); 9 new buildings in 4 build-menu tabs:
+  bakery, workshop, market, school, harbour, sea wall, lighthouse, clock tower, Great Orrery.
+- Production chains: bread, tools (faster work, wear each winter) and gold; townhouse upgrade.
+- Storms, fires and blight on fixed years, each with a first-era counter, glow colour, timeline
+  mark, toast and sound; "protects N" in the build menu.
+- The paradox (writers erased when their family leaves; rewind warns about newcomer families),
+  tap-a-villager cards with a follow camera, the Chronicle codex, 12 upgrades, 29 letters.
+- Save v3 (keeps R1 meta progress). New R2 unit tests, a longer Playwright play-through, and
+  harness targets for the Town era, City era and Orrery.
+
 ## R1 — rebuild as a time-travel village builder (2026-12-03)
 
 - Replaced the one-nudge diorama (M0) after the owner's playtest. Ripple is now a live village

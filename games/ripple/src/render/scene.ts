@@ -31,7 +31,7 @@ import { BUILDINGS } from "../content/buildings";
 import type { Island } from "../sim/island";
 import type { Echo } from "../sim/sim";
 import { slotIndex, type SimState } from "../sim/state";
-import { Terrain, TreeState, type Building, type BuildingKind, type Villager } from "../sim/types";
+import { Terrain, TreeState, type Building, type BuildingKind, type Disaster, type Villager } from "../sim/types";
 import { floodTiles } from "../sim/world";
 import { loadTextures, type Textures } from "./assets";
 import { Kit } from "./kit";
@@ -53,12 +53,18 @@ export interface SceneView {
   readonly selected: number;
   /** A suggested tile (tutorial hint), or -1. */
   readonly hint: number;
-  /** Per-tile glow (flood warning), or null. */
+  /** Per-tile glow (disaster warning), or null, and which disaster it warns of. */
   readonly glow: Float32Array | null;
+  readonly danger: Disaster | null;
+  /** The villager the player picked (marked), and whether the camera follows them. */
+  readonly villager: number;
+  readonly follow: boolean;
 }
 
 export interface SceneCallbacks {
   onTileTap(tile: number, x: number, y: number): void;
+  /** A tap landed on (or right next to) a villager. */
+  onVillagerTap(id: number): void;
   onBackgroundTap(): void;
 }
 
@@ -121,6 +127,14 @@ const SLOW_FRAME = 1 / 40;
 const FAST_FRAME = 1 / 75;
 const QUALITY_PATIENCE = 1.5;
 const WALL_TINTS = [0xfffaf0, 0xf6ead2, 0xf3e1c4, 0xf7e7dc, 0xefe9dc];
+/** Warning glow per disaster. */
+const GLOW_COLORS: Readonly<Record<Disaster, number>> = { flood: 0x4aa8ff, storm: 0xb7c8ff, fire: 0xff6a2a, blight: 0xc9a227 };
+/** A tap within this many pixels of a villager picks them. */
+const PICK_PX = 22;
+const BLIGHT_TINT = new Color(0.62, 0.48, 0.3);
+/** During a storm the light dims to this share and the fog closes in. */
+const STORM_DIM = 0.55;
+const EXPOSURE = 0.62;
 
 function smooth(t: number): number {
   const c = Math.max(0, Math.min(1, t));
@@ -168,6 +182,11 @@ export class IslandScene {
   private propKey = "";
   private lastTick = -1;
   private readonly walkers = new Map<number, { px: number; pz: number; cx: number; cz: number; yaw: number; moving: boolean }>();
+  /** Where each villager was drawn this frame (for taps and following). */
+  private readonly drawn = new Map<number, Vector3>();
+  private fires: Anchor[] = [];
+  private stormLevel = 0;
+  private glowDanger: Disaster | null = null;
   private ringKey = "";
   private yaw = YAW_DEFAULT;
   private pitch = PITCH_DEFAULT;
@@ -326,6 +345,18 @@ export class IslandScene {
       levee: kit(P.levee(m), n),
       quarry: kit(P.quarry(m), n),
       well: kit(P.well(m), n),
+      bakery: kit(P.bakery(m), n),
+      townhouse: kit(P.townhouse(m), n),
+      workshop: kit(P.workshop(m), n),
+      market: kit(P.market(m), 4),
+      school: kit(P.school(m), 2),
+      harbour: kit(P.harbour(m), 4),
+      seawall: kit(P.seawall(m), n),
+      lighthouse: kit(P.lighthouse(m), 2),
+      clocktower: kit(P.clocktower(m), 2),
+      wonder: kit(P.wonder(m), 2),
+      flames: kit(P.flames(m), n, false),
+      marker: kit(P.marker(m), 2, false),
       scaffold: kit(P.scaffold(m), n),
       body: kit(P.villagerBody(m), MAX_VILLAGERS),
       head: kit(P.villagerHead(m), MAX_VILLAGERS),
@@ -346,6 +377,15 @@ export class IslandScene {
       well: ghostOf(P.well(m)),
       mill: ghostOf(P.millTower(m)),
       farm: ghostOf(P.scaffold(m)),
+      bakery: ghostOf(P.bakery(m)),
+      workshop: ghostOf(P.workshop(m)),
+      market: ghostOf(P.market(m)),
+      school: ghostOf(P.school(m)),
+      harbour: ghostOf(P.harbour(m)),
+      seawall: ghostOf(P.seawall(m)),
+      lighthouse: ghostOf(P.lighthouse(m)),
+      clocktower: ghostOf(P.clocktower(m)),
+      wonder: ghostOf(P.wonder(m)),
     };
 
     // Rocks on crags and a few beaches: scenery that never changes.
@@ -669,12 +709,43 @@ export class IslandScene {
 
   private tap(clientX: number, clientY: number): void {
     const rect = this.renderer.domElement.getBoundingClientRect();
+    const who = this.villagerAt(clientX, clientY);
+    if (who >= 0) {
+      this.callbacks.onVillagerTap(who);
+      return;
+    }
     const ndc = new Vector2(((clientX - rect.left) / rect.width) * 2 - 1, -((clientY - rect.top) / rect.height) * 2 + 1);
     this.raycaster.setFromCamera(ndc, this.camera);
     const hit = this.raycaster.intersectObject(this.terrain.mesh, false)[0];
     const tile = hit ? this.nearestTile(hit.point.x, hit.point.z) : -1;
     if (tile >= 0) this.callbacks.onTileTap(tile, clientX, clientY);
     else this.callbacks.onBackgroundTap();
+  }
+
+  /** The villager drawn nearest a screen point (within a finger's reach), or -1. */
+  villagerAt(clientX: number, clientY: number): number {
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    let best = -1;
+    let bestD = PICK_PX;
+    for (const [id, p] of this.drawn) {
+      const v = this.v3.copy(p).project(this.camera);
+      if (v.z > 1) continue;
+      const d = Math.hypot(rect.left + ((v.x + 1) / 2) * rect.width - clientX, rect.top + ((1 - v.y) / 2) * rect.height - clientY);
+      if (d < bestD) {
+        bestD = d;
+        best = id;
+      }
+    }
+    return best;
+  }
+
+  /** Screen position of a villager's head (tests), or null if not drawn. */
+  villagerScreenPoint(id: number): { x: number; y: number } | null {
+    const p = this.drawn.get(id);
+    if (!p) return null;
+    const v = new Vector3().copy(p).project(this.camera);
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    return { x: rect.left + ((v.x + 1) / 2) * rect.width, y: rect.top + ((1 - v.y) / 2) * rect.height };
   }
 
   /** The land tile under a world point, or -1. */
@@ -727,12 +798,24 @@ export class IslandScene {
     const s = view.state;
     // Lean towards where people live, but keep the whole island in view.
     villageCentre(s, this.island, this.villageCentre);
-    const target = this.pan ?? new Vector2(this.villageCentre.x * FOCUS_PULL, this.villageCentre.y * FOCUS_PULL);
+    const followed = view.follow ? this.drawn.get(view.villager) : undefined;
+    if (followed) this.pan = null;
+    const target = followed ? new Vector2(followed.x, followed.z) : (this.pan ?? new Vector2(this.villageCentre.x * FOCUS_PULL, this.villageCentre.y * FOCUS_PULL));
+    if (followed) this.goal.zoom = Math.min(this.goal.zoom, ZOOM_MIN * 1.6);
     if (!this.zoomInit) {
       this.focus.copy(target);
       this.zoomInit = true;
     }
-    this.focus.lerp(target, 1 - Math.exp(-DAMPING * 0.25 * dt));
+    this.focus.lerp(target, 1 - Math.exp(-DAMPING * (followed ? 0.6 : 0.25) * dt));
+    // Storms dim the light and pull the fog in.
+    const storm = s.storm && s.storm.timer < BALANCE.storms.durationTicks ? Math.sin(Math.PI * Math.min(1, (s.storm.timer + view.alpha) / BALANCE.storms.durationTicks)) : 0;
+    this.stormLevel += (storm - this.stormLevel) * Math.min(1, dt * 3);
+    this.renderer.toneMappingExposure = EXPOSURE * (1 - (1 - STORM_DIM) * this.stormLevel);
+    if (this.scene.fog instanceof Fog) this.scene.fog.near = 55 - 40 * this.stormLevel;
+    if (view.danger !== this.glowDanger) {
+      this.glowDanger = view.danger;
+      if (view.danger) this.terrain.setGlowColor(GLOW_COLORS[view.danger]);
+    }
     this.frameCamera();
 
     // A rewind moves time backwards: forget where everyone was.
@@ -740,7 +823,7 @@ export class IslandScene {
     const newTick = s.tick !== this.lastTick;
     this.lastTick = s.tick;
 
-    const sig = s.buildings.map((b) => `${b.id}:${b.built ? 1 : 0}${b.ruin}:${Math.round(progress(b) * 8)}:${Math.round(b.growth * 6)}`).join(",");
+    const sig = s.buildings.map((b) => `${b.id}:${b.built ? 1 : 0}${b.ruin}:${Math.round(progress(b) * 8)}:${Math.round(b.growth * 6)}:${b.level}${b.fire > 0 ? "f" : ""}${b.blight ? "b" : ""}`).join(",");
     const glowKey = view.glow ? Array.from(view.glow, (g) => Math.round(g * 4)).join("") : "";
     // Ground paint and slow props change at most a few times a second of game time.
     const slow = Math.floor(s.tick / BALANCE.time.ticksPerSecond);
@@ -753,6 +836,8 @@ export class IslandScene {
     this.placeTrees(s, view.alpha);
     this.placeVillagers(s, view.alpha, newTick);
     this.placeFlood(view);
+    this.placeFire();
+    this.placeMarker(view);
     this.turnSails();
     this.updateRings(view);
     this.updateSmoke();
@@ -796,10 +881,12 @@ export class IslandScene {
     const { grid } = this.island;
     const s = view.state;
     const kits = this.kits;
-    for (const kit of Object.values(kits)) if (kit !== kits.fir0 && kit !== kits.fir1 && kit !== kits.stump && kit !== kits.sails) kit.begin();
+    const perFrame = new Set([kits.fir0, kits.fir1, kits.stump, kits.sails, kits.flames, kits.marker, kits.body, kits.head, kits.log, kits.sack, kits.block]);
+    for (const kit of Object.values(kits)) if (!perFrame.has(kit)) kit.begin();
     for (const kit of Object.values(this.ghosts)) kit.begin();
     this.chimneys = [];
     this.mills = [];
+    this.fires = [];
     const byTile = new Map<number, Building>();
     for (const b of s.buildings) byTile.set(b.tile, b);
     const housed = new Set(s.villagers.map((v) => v.home));
@@ -827,14 +914,12 @@ export class IslandScene {
       const kit = this.ghosts[e.kind];
       if (an && kit && !byTile.has(e.tile)) this.put(kit, an.x, an.y + 0.01, an.z, this.buildingYaw(e.kind, e.tile, an), 1);
     }
-    for (const kit of Object.values(kits)) if (kit !== kits.fir0 && kit !== kits.fir1 && kit !== kits.stump && kit !== kits.sails) {
-      if (kit !== kits.body && kit !== kits.head && kit !== kits.log && kit !== kits.sack && kit !== kits.block) kit.end();
-    }
+    for (const kit of Object.values(kits)) if (!perFrame.has(kit)) kit.end();
     for (const kit of Object.values(this.ghosts)) kit.end();
   }
 
   private buildingYaw(kind: BuildingKind, i: number, an: Anchor): number {
-    if (kind === "fisher" || kind === "dock") return this.seaYaw[i] ?? an.yaw;
+    if (kind === "fisher" || kind === "dock" || kind === "harbour" || kind === "seawall") return this.seaYaw[i] ?? an.yaw;
     if (kind === "levee") return this.riverYaw[i] ?? an.yaw;
     return an.yaw;
   }
@@ -846,10 +931,14 @@ export class IslandScene {
       this.put(kits.ruin, an.x, an.y, an.z, yaw, 1);
       return;
     }
+    if (b.fire > 0) {
+      this.fires.push({ ...an, yaw });
+      this.chimneys.push(new Vector3(an.x, an.y + 0.7, an.z));
+    }
     // Sites rise out of their scaffolding as the builders work.
     const p = b.built ? 1 : progress(b);
     const rise = b.built ? 1 : 0.08 + 0.92 * smooth(p);
-    if (!b.built && b.kind !== "farm" && b.kind !== "levee") this.put(kits.scaffold, an.x, an.y, an.z, yaw, 1);
+    if (!b.built && b.kind !== "farm" && b.kind !== "levee" && b.kind !== "seawall") this.put(kits.scaffold, an.x, an.y, an.z, yaw, b.kind === "wonder" || b.kind === "lighthouse" || b.kind === "clocktower" ? 1.5 : 1);
     switch (b.kind) {
       case "dock":
         this.put(kits.pier, an.x - Math.sin(yaw) * 0.35, 0, an.z - Math.cos(yaw) * 0.35, yaw, 1);
@@ -858,6 +947,11 @@ export class IslandScene {
         this.color.setHex(WALL_TINTS[Math.floor(rand(i, 900) * WALL_TINTS.length)] ?? 0xffffff);
         const thatched = rand(i, 901) < 0.35;
         const sc = 0.95 + rand(i, 902) * 0.15;
+        if (b.level > 1) {
+          this.putScaled(kits.townhouse, an.x, an.y, an.z, yaw, sc, sc * rise);
+          if (b.built && lived) this.chimneys.push(this.local({ ...an, yaw }, 0.62 * 0.32 * sc, 1.1 * sc, 0));
+          return;
+        }
         this.putScaled(thatched ? kits.thatched : kits.cottage, an.x, an.y, an.z, yaw, sc, sc * rise, this.color);
         if (b.built && lived) this.chimneys.push(this.local({ ...an, yaw }, 0.6 * 0.28 * sc, 0.98 * sc, -0.44 * 0.12 * sc));
         return;
@@ -865,8 +959,9 @@ export class IslandScene {
       case "farm": {
         if (!b.built) return;
         // The wheat grows towards each harvest, then is cut back.
-        const h = 0.35 + 0.65 * b.growth;
-        for (const w of this.wheatSlots[i] ?? []) this.putScaled(kits.wheat, w.x, w.y, w.z, w.r, w.s, w.s * h);
+        // Blight withers the crop: low, brown stalks until the new year.
+        const h = b.blight ? 0.3 : 0.35 + 0.65 * b.growth;
+        for (const w of this.wheatSlots[i] ?? []) this.putScaled(kits.wheat, w.x, w.y, w.z, w.r, w.s, w.s * h, b.blight ? BLIGHT_TINT : undefined);
         return;
       }
       case "mill": {
@@ -879,6 +974,17 @@ export class IslandScene {
       }
       case "levee":
         this.putScaled(kits.levee, an.x + Math.sin(yaw) * 0.35, an.y, an.z + Math.cos(yaw) * 0.35, yaw, 1, rise);
+        return;
+      case "harbour":
+        this.putScaled(kits.harbour, an.x, an.y, an.z, yaw, 1, rise);
+        return;
+      case "seawall":
+        this.putScaled(kits.seawall, an.x, an.y, an.z, yaw, 1, rise);
+        return;
+      case "bakery":
+      case "workshop":
+        this.putScaled(kits[b.kind], an.x, an.y, an.z, yaw, 1, rise);
+        if (b.built && b.workers.length > 0) this.chimneys.push(this.local({ ...an, yaw }, b.kind === "bakery" ? -0.82 * 0.32 : 0.7 * 0.36, 0.95, b.kind === "bakery" ? 0 : -0.1));
         return;
       default: {
         const kit = kits[b.kind];
@@ -994,15 +1100,42 @@ export class IslandScene {
       const bob = w.moving ? Math.abs(Math.sin(this.time * 13 + v.id)) * 0.02 : working ? Math.abs(Math.sin(this.time * 7 + v.id)) * 0.012 : 0;
       const y = Math.max(field.height(x, z), 0.02) + bob;
       this.color.setHex(familyColor(v.family));
+      const at = this.drawn.get(v.id);
+      if (at) at.set(x, y + sc * 0.17, z);
+      else this.drawn.set(v.id, new Vector3(x, y + sc * 0.17, z));
       this.put(kits.body, x, y, z, w.yaw, sc, this.color);
       this.put(kits.head, x, y, z, w.yaw, sc);
       if (v.carry === "wood" && v.carryAmount > 0) this.put(kits.log, x, y, z, w.yaw, sc);
       else if (v.carry === "wood") this.put(kits.log, x, y, z, w.yaw, sc * 0.8);
       else if (v.carry === "food") this.put(kits.sack, x, y, z, w.yaw, sc);
-      else if (v.carry === "stone") this.put(kits.block, x, y, z, w.yaw, sc);
+      else if (v.carry === "stone" || v.carry === "tools") this.put(kits.block, x, y, z, w.yaw, sc * (v.carry === "tools" ? 0.7 : 1));
+      else if (v.carry === "gold") this.put(kits.sack, x, y, z, w.yaw, sc * 0.7);
     }
     for (const id of [...this.walkers.keys()]) if (!seen.has(id)) this.walkers.delete(id);
+    for (const id of [...this.drawn.keys()]) if (!seen.has(id)) this.drawn.delete(id);
     for (const kit of [kits.body, kits.head, kits.log, kits.sack, kits.block]) kit?.end();
+  }
+
+  /** Burning buildings: tongues of flame that flicker, and smoke (drawn every frame). */
+  private placeFire(): void {
+    const kit = this.kits.flames;
+    if (!kit) return;
+    kit.begin();
+    this.fires.forEach((an, k) => {
+      const f = 0.85 + 0.25 * Math.sin(this.time * 17 + k * 3.1) + 0.1 * Math.sin(this.time * 29 + k);
+      this.putScaled(kit, an.x, an.y, an.z, this.time * 0.6 + k, 1.1, f);
+    });
+    kit.end();
+  }
+
+  /** A gold marker over the villager the player picked. */
+  private placeMarker(view: SceneView): void {
+    const kit = this.kits.marker;
+    if (!kit) return;
+    kit.begin();
+    const p = this.drawn.get(view.villager);
+    if (p) this.put(kit, p.x, p.y + 0.05 * Math.sin(this.time * 4), p.z, this.time * 2, VILLAGER_SCALE);
+    kit.end();
   }
 
   /** The river bursting its banks: water spreads over the flood plain, then drains away. */

@@ -138,6 +138,12 @@ export class TerrainMesh {
     this.mesh.receiveShadow = true;
   }
 
+  /** The colour of the warning glow (it differs per disaster). */
+  setGlowColor(hex: number): void {
+    const u = this.uniforms.uGlowColor;
+    if (u) (u.value as Color).setHex(hex).convertSRGBToLinear();
+  }
+
   setTime(t: number): void {
     const u = this.uniforms.uTime;
     if (u) u.value = t;

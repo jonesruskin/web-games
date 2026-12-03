@@ -7,6 +7,7 @@ import type { SimState } from "../sim/state";
  * Version history (add a migration for every bump):
  *   v1 (M0): the old letter puzzle: which letter the player was on and the best result per letter.
  *   v2 (R1): the village builder: Chrono meta progress, plus the run in progress.
+ *   v3 (R2): new resources, buildings and disasters change the run state; the meta gains the Chronicle.
  */
 export interface MetaSave {
   /** Chrono energy banked, to spend on upgrades. */
@@ -18,6 +19,8 @@ export interface MetaSave {
   muted: boolean;
   /** The guided first letters have been seen through once. */
   tutorialDone: boolean;
+  /** Chronicle entries discovered (ids), across all runs. */
+  chronicle: string[];
 }
 
 export interface RunSave {
@@ -38,7 +41,7 @@ export interface RippleSave {
 export const SAVE_KEY = "ripple/save";
 
 export function emptyMeta(): MetaSave {
-  return { chrono: 0, upgrades: {}, bestLegacy: 0, runs: 0, muted: false, tutorialDone: false };
+  return { chrono: 0, upgrades: {}, bestLegacy: 0, runs: 0, muted: false, tutorialDone: false, chronicle: [] };
 }
 
 export function emptySave(): RippleSave {
@@ -54,6 +57,7 @@ function isMeta(v: unknown): v is MetaSave {
   const m = v as Record<string, unknown>;
   if (!isNumber(m.chrono) || m.chrono < 0 || !isNumber(m.bestLegacy) || !isNumber(m.runs)) return false;
   if (typeof m.muted !== "boolean" || typeof m.tutorialDone !== "boolean") return false;
+  if (!Array.isArray(m.chronicle) || !m.chronicle.every((c) => typeof c === "string")) return false;
   if (typeof m.upgrades !== "object" || m.upgrades === null || Array.isArray(m.upgrades)) return false;
   return Object.values(m.upgrades as Record<string, unknown>).every((l) => Number.isInteger(l) && (l as number) >= 0);
 }
@@ -64,7 +68,16 @@ function isRun(v: unknown): v is RunSave {
   if (!isNumber(r.seed) || typeof r.island !== "string" || !isNumber(r.charges) || !Array.isArray(r.echoes)) return false;
   if (typeof r.rng !== "object" || r.rng === null) return false;
   const s = r.state as Record<string, unknown> | null;
-  return typeof s === "object" && s !== null && isNumber(s.tick) && Array.isArray(s.villagers) && Array.isArray(s.buildings) && Array.isArray(s.treeState);
+  return (
+    typeof s === "object" &&
+    s !== null &&
+    isNumber(s.tick) &&
+    Array.isArray(s.villagers) &&
+    Array.isArray(s.buildings) &&
+    Array.isArray(s.treeState) &&
+    typeof s.losses === "object" &&
+    typeof s.arrivals === "object"
+  );
 }
 
 export function isRippleSave(data: unknown): data is RippleSave {
@@ -74,10 +87,28 @@ export function isRippleSave(data: unknown): data is RippleSave {
 }
 
 export const saveMigrator = createMigrator<RippleSave>({
-  currentVersion: 2,
+  currentVersion: 3,
   migrations: {
     // The letter puzzle had nothing that carries over; players start the village fresh.
     2: () => emptySave(),
+    // Keep Chrono, upgrades and records; the run in progress no longer fits the world and restarts.
+    3: (old) => {
+      const meta = (old as { meta?: Partial<MetaSave> } | null)?.meta;
+      const base = emptyMeta();
+      if (!meta) return emptySave();
+      return {
+        meta: {
+          chrono: isNumber(meta.chrono) ? meta.chrono : base.chrono,
+          upgrades: typeof meta.upgrades === "object" && meta.upgrades !== null ? meta.upgrades : base.upgrades,
+          bestLegacy: isNumber(meta.bestLegacy) ? meta.bestLegacy : 0,
+          runs: isNumber(meta.runs) ? meta.runs : 0,
+          muted: meta.muted === true,
+          tutorialDone: meta.tutorialDone === true,
+          chronicle: [],
+        },
+        run: null,
+      };
+    },
   },
   validate: isRippleSave,
 });

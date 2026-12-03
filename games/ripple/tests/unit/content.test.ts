@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { BUILD_MENU, BUILDINGS } from "../../src/content/buildings";
+import { BUILD_MENU, BUILD_TABS, BUILDINGS } from "../../src/content/buildings";
+import { CHRONICLE } from "../../src/content/chronicle";
+import { NAMES } from "../../src/ui/game";
 import { ISLANDS } from "../../src/content/islands";
 import en from "../../src/content/locale/en.json";
 import { QUESTS } from "../../src/content/quests";
@@ -18,7 +20,12 @@ describe("content", () => {
   });
 
   it("every player-facing name has English text", () => {
-    const need: string[] = ["game.title", "era.1", "era.2", "banner.era2"];
+    const need: string[] = ["game.title", "era.1", "era.2", "era.3", "era.4", "banner.era2", "banner.era3", "banner.era4"];
+    for (const id of CHRONICLE) need.push(`chronicle.${id}`);
+    for (let i = 0; i < NAMES; i++) need.push(`name.${i}`);
+    for (const tab of BUILD_TABS) need.push(`tab.${tab.id}`);
+    for (const k of BUILD_MENU) need.push(`job.${k}`);
+    for (const d of ["flood", "storm", "fire", "blight"]) need.push(`mark.${d}`, `toast.${d}`, `quest.safe.${d}`, `chronicle.safe:${d}`);
     for (const k of Object.keys(BUILDINGS)) need.push(`building.${k}`, `building.${k}.desc`);
     for (const u of UPGRADES) need.push(`upgrade.${u.id}`, `upgrade.${u.id}.desc`);
     for (const q of QUESTS) {
@@ -26,8 +33,8 @@ describe("content", () => {
       if (q.goal.kind === "build") need.push(`quest.${q.id}`);
     }
     for (const def of Object.values(ISLANDS)) for (const f of def.families) need.push(`family.${f}`);
-    for (const s of ["ok", "building", "ruin", "noTrees", "noRoom", "noWorkers", "full"]) need.push(`status.${s}`, `badge.${s}`);
-    for (const p of ["era", "site", "occupied", "cost"]) need.push(`problem.${p}`);
+    for (const s of ["ok", "building", "ruin", "burning", "blight", "noTrees", "noRoom", "noWorkers", "full", "noMill", "noInput", "noSale"]) need.push(`status.${s}`, `badge.${s}`);
+    for (const p of ["era", "site", "occupied", "cost", "limit"]) need.push(`problem.${p}`);
     const missing = need.filter((k) => strings[k] === undefined);
     expect(missing).toEqual([]);
   });
@@ -42,7 +49,11 @@ describe("content", () => {
       expect(ids.has(q.id)).toBe(false);
       ids.add(q.id);
       if (q.goal.kind === "build") expect(BUILDINGS[q.goal.building]).toBeDefined();
-      if (q.goal.kind === "floodSafe") expect(ISLANDS.thimble?.floodYears).toContain(q.goal.year);
+      if (q.goal.kind === "safe") {
+        const def = ISLANDS.thimble;
+        const years = { flood: def?.floodYears, storm: def?.stormYears, fire: def?.fireYears, blight: def?.blightYears }[q.goal.disaster];
+        expect(years, q.id).toContain(q.goal.year);
+      }
     }
   });
 });

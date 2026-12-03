@@ -20,7 +20,7 @@ const seed = arg("seed", "ripple-r1");
 const started = Date.now();
 const results = runSerial(makeJobs(players, BOT_STYLES, seed), {}, (job) => playOne(job.seed, job.style as BotStyle));
 const report = summarize(results, {
-  title: "Ripple R1 pacing",
+  title: "Ripple R2 pacing",
   unit: "min at 1×",
   ticksToUnit: ticksToMinutes,
   milestones: MILESTONES,

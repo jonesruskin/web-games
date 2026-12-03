@@ -1,18 +1,34 @@
 import { BALANCE } from "../content/balance";
 import { BUILD_MENU, BUILDINGS } from "../content/buildings";
+import { CHRONICLE } from "../content/chronicle";
 import { ISLANDS, THIMBLE } from "../content/islands";
 import { QUESTS } from "../content/quests";
 import { UPGRADES, modsFor } from "../content/upgrades";
 import type { Sound } from "../audio/synth";
 import type { MetaSave, RippleSave, RunSave } from "../platform/save-schema";
-import { placeProblem, suggestSite, type PlaceProblem } from "../sim/commands";
-import { parseIsland, type Island } from "../sim/island";
+import { placeProblem, protects, suggestSite, upgradeProblem, type PlaceProblem } from "../sim/commands";
+import { disasterYears, parseIsland, type Island } from "../sim/island";
 import { legacy, type Legacy } from "../sim/legacy";
 import { activeQuests, fadedQuests, questProgress, type QuestDef, type QuestProgress } from "../sim/quests";
 import { Sim } from "../sim/sim";
-import { people, yearOf } from "../sim/state";
-import type { Building, BuildingKind, Resource, SimEvent } from "../sim/types";
-import { buildingAt, buildingStatus, floodTiles, storage, type BuildingStatus } from "../sim/world";
+import { lossesOf, people, yearOf } from "../sim/state";
+import { DISASTERS, type BuildCategory, type Building, type BuildingKind, type Disaster, type Phase, type Resource, type SimEvent } from "../sim/types";
+import {
+  blightRisk,
+  buildingAt,
+  buildingById,
+  buildingStatus,
+  eraProgress,
+  fireRisk,
+  floodTiles,
+  foresight,
+  houseBeds,
+  storage,
+  stormTiles,
+  workSpeed,
+  type BuildingStatus,
+  type EraRequirement,
+} from "../sim/world";
 import { Store } from "./store";
 
 export interface Toast {
@@ -34,6 +50,8 @@ export interface BuildOption {
   readonly kind: BuildingKind;
   readonly problem: PlaceProblem | null;
   readonly hinted: boolean;
+  /** Defences: how many buildings it would protect here. */
+  readonly protects?: number;
 }
 
 export type Menu =
@@ -48,7 +66,26 @@ export type Menu =
       readonly status: BuildingStatus;
       readonly workers: number;
       readonly residents: number;
+      readonly beds: number;
+      /** Houses: why it cannot become a townhouse (null: it can; undefined: not a house). */
+      readonly upgrade?: "era" | "cost" | "site" | null;
     };
+
+/** The villager the player tapped. */
+export interface VillagerView {
+  readonly id: number;
+  readonly family: string;
+  /** Index into the first-name list (`name.N`). */
+  readonly name: number;
+  readonly age: number;
+  readonly job: BuildingKind | "builder" | null;
+  readonly phase: Phase;
+  readonly carry: Resource | null;
+  readonly home: boolean;
+  readonly kin: number;
+  readonly arrived: number | undefined;
+  readonly following: boolean;
+}
 
 export interface Letter {
   readonly def: QuestDef;
@@ -57,10 +94,10 @@ export interface Letter {
 
 export interface Mark {
   readonly year: number;
-  readonly kind: "flood" | "winter";
+  readonly kind: Disaster | "winter";
   /** Within foresight (known), or only a rumour. */
   readonly known: boolean;
-  /** For floods already past: buildings lost. */
+  /** For disasters already past: what was lost. */
   readonly losses?: number;
 }
 
@@ -76,6 +113,8 @@ export interface EndView {
   readonly year: number;
   readonly reason: "finished" | "collapse";
   readonly best: boolean;
+  /** Chronicle entries found this run. */
+  readonly discovered: readonly string[];
 }
 
 /** Everything the HUD draws, refreshed about ten times a second. */
@@ -95,7 +134,7 @@ export interface GameView {
   readonly menu: Menu;
   readonly hint: { readonly tile: number; readonly building: BuildingKind } | null;
   readonly letters: readonly Letter[];
-  readonly faded: readonly QuestDef[];
+  readonly faded: readonly Letter[];
   readonly winter: { readonly food: number; readonly wood: number; readonly harsh: boolean };
   readonly marks: readonly Mark[];
   readonly foresight: number;
@@ -104,7 +143,16 @@ export interface GameView {
   readonly pops: readonly Pop[];
   readonly banner: { readonly era: number } | null;
   readonly rewindOpen: boolean;
-  readonly rewindTargets: readonly { readonly years: number; readonly year: number }[];
+  /** Each rewind choice: where it lands, and letter-writers' families who may never arrive (the paradox). */
+  readonly rewindTargets: readonly { readonly years: number; readonly year: number; readonly risk: readonly string[] }[];
+  readonly tab: BuildCategory;
+  readonly nextEra: readonly EraRequirement[];
+  readonly villager: VillagerView | null;
+  readonly chronicleOpen: boolean;
+  /** Work speed from tools and the school (1 = none). */
+  readonly speedBonus: number;
+  /** The disaster whose warning glows on the island now. */
+  readonly danger: Disaster | null;
   /** Rewinding (for the sepia flash), and whether the player should consider it (pulse). */
   readonly rewinding: boolean;
   readonly rewindNudge: boolean;
@@ -126,6 +174,8 @@ export interface GameHooks {
 }
 
 const PUBLISH_SECONDS = 0.1;
+/** First names in the locale (`name.0` … `name.N-1`). */
+export const NAMES = 40;
 const TOAST_SECONDS = 4.5;
 const POP_SECONDS = 1.3;
 const BANNER_SECONDS = 4;
@@ -137,8 +187,9 @@ const MAX_POPS = 24;
 const SEED_RANGE = 1_000_000;
 const TUTORIAL_LETTERS = 3;
 const DEFAULT_SPEED = 1;
-const FLOOD_WARNING_YEARS = 2;
-const FLOOD_GLOW = 1;
+const GLOW = 1;
+/** Chrono energy for each new Chronicle entry. */
+const CHRONICLE_CHRONO = 1;
 
 /**
  * The game controller: owns the run (a Sim), turns real time into sim steps at the chosen speed,
@@ -166,6 +217,11 @@ export class Game {
   private shopOpen = false;
   private end: EndView | null = null;
   private hintCache = { key: "", tile: -1 };
+  private tab: BuildCategory = "living";
+  private villager = -1;
+  private following = false;
+  private chronicleOpen = false;
+  private discovered: string[] = [];
   private glowCache: { key: string; glow: Float32Array | null } = { key: "", glow: null };
 
   constructor(
@@ -256,6 +312,7 @@ export class Game {
         case "built":
           play("built");
           this.pop(e.tile, "✓", "built");
+          this.discover(`build:${e.building}`);
           break;
         case "born":
           this.toast("toast.born", { family: e.family }, "good");
@@ -279,11 +336,35 @@ export class Game {
           } else if (e.harsh) this.toast("toast.harshWinterOk", {}, "good");
           break;
         case "flood":
-          play("flood");
+        case "storm":
+        case "blight":
+          play(e.kind === "blight" ? "leave" : e.kind);
           if (e.losses > 0) {
-            this.toast("toast.flood", { year: e.year, losses: e.losses }, "bad");
+            this.toast(`toast.${e.kind}`, { year: e.year, losses: e.losses }, "bad");
             this.nudgeRewind();
-          } else this.toast("toast.floodSafe", { year: e.year }, "good");
+          } else {
+            this.toast(`toast.${e.kind}Safe`, { year: e.year }, "good");
+            this.discover(`safe:${e.kind}`);
+          }
+          break;
+        case "fire":
+          play("fire");
+          this.toast("toast.fire", { year: e.year }, "bad");
+          break;
+        case "fireOut":
+          if (e.losses > 0) {
+            this.toast("toast.fireOut", { losses: e.losses }, "bad");
+            this.nudgeRewind();
+          }
+          break;
+        case "fireStopped":
+          this.toast("toast.fireSafe", { year: e.year }, "good");
+          this.discover("safe:fire");
+          break;
+        case "upgraded":
+          play("built");
+          this.pop(e.tile, "✓", "built");
+          this.discover("townhouse");
           break;
         case "ruined":
           break;
@@ -291,6 +372,7 @@ export class Game {
           play("era");
           this.banner = { era: e.era, until: this.clock + BANNER_SECONDS };
           this.hooks.celebrate();
+          this.discover(`era:${e.era}`);
           break;
         case "quest": {
           play("quest");
@@ -301,10 +383,20 @@ export class Game {
           break;
         }
         case "end":
+          if (e.reason === "finished") this.discover("finish");
           this.finish(e.reason);
           break;
       }
     }
+  }
+
+  /** A first: add it to the Chronicle (kept across runs) for a little Chrono. */
+  private discover(id: string): void {
+    if (this.meta.chronicle.includes(id) || !CHRONICLE.includes(id)) return;
+    this.meta.chronicle.push(id);
+    this.meta.chrono += CHRONICLE_CHRONO;
+    this.discovered.push(id);
+    this.toast("toast.chronicle", { entry: `chronicle.${id}` }, "info");
   }
 
   private toast(key: string, params: Record<string, string | number>, tone: Toast["tone"]): void {
@@ -335,6 +427,12 @@ export class Game {
     }
     const b = buildingAt(this.sim.state, tile);
     this.hooks.play("tap");
+    this.villager = -1;
+    this.following = false;
+    if (!b) {
+      const hint = this.currentHint();
+      if (hint && hint.tile === tile) this.tab = BUILDINGS[hint.building].category;
+    }
     this.menu = b ? this.infoMenu(b, tile, x, y) : { kind: "build", tile, x, y, options: this.buildOptions(tile) };
     this.publish();
   }
@@ -346,12 +444,19 @@ export class Game {
     this.publish();
   }
 
+  setTab(tab: BuildCategory): void {
+    this.tab = tab;
+    this.hooks.play("tap");
+    this.publish();
+  }
+
   private buildOptions(tile: number): BuildOption[] {
     const hint = this.currentHint();
-    return BUILD_MENU.filter((k) => BUILDINGS[k].era <= this.sim.state.era + 1).map((kind) => ({
+    return BUILD_MENU.filter((k) => BUILDINGS[k].era <= Math.max(2, this.sim.state.era + 1)).map((kind) => ({
       kind,
       problem: placeProblem(this.island, this.sim.state, kind, tile),
       hinted: hint?.building === kind,
+      ...(BUILDINGS[kind].category === "defence" ? { protects: protects(this.island, this.sim.state, kind, tile) } : {}),
     }));
   }
 
@@ -366,6 +471,78 @@ export class Game {
       status: buildingStatus(this.island, s, b),
       workers: b.workers.length,
       residents: s.villagers.filter((v) => v.home === b.id && v.phase !== "leave").length,
+      beds: b.kind === "house" ? houseBeds(b) : 0,
+      ...(b.kind === "house" ? { upgrade: upgradeProblem(s, tile) } : {}),
+    };
+  }
+
+  /** Rebuild the selected cottage as a townhouse. */
+  upgrade(): void {
+    const m = this.menu;
+    if (!m || m.kind !== "info") return;
+    if (!this.sim.upgrade(m.tile)) {
+      this.hooks.play("deny");
+      return;
+    }
+    this.handle(this.sim.drain());
+    this.publish();
+  }
+
+  /** Tap on a villager: show who they are. */
+  selectVillager(id: number): void {
+    if (this.end) return;
+    this.menu = null;
+    this.rewindOpen = false;
+    this.villager = id;
+    this.following = false;
+    this.hooks.play("tap");
+    this.publish();
+  }
+
+  closeVillager(): void {
+    this.villager = -1;
+    this.following = false;
+    this.publish();
+  }
+
+  toggleFollow(): void {
+    this.following = !this.following;
+    this.hooks.play("tap");
+    this.publish();
+  }
+
+  /** The villager the camera follows, or -1. */
+  get followId(): number {
+    return this.following ? this.villager : -1;
+  }
+
+  get selectedVillager(): number {
+    return this.villager;
+  }
+
+  openChronicle(open: boolean): void {
+    this.chronicleOpen = open;
+    this.hooks.play("tap");
+    this.publish();
+  }
+
+  private villagerView(): VillagerView | null {
+    const s = this.sim.state;
+    const v = s.villagers.find((x) => x.id === this.villager);
+    if (!v) return null;
+    const job = buildingById(s, v.job);
+    return {
+      id: v.id,
+      family: v.family,
+      name: v.id % NAMES,
+      age: Math.floor(v.age),
+      job: job ? (job.built ? job.kind : "builder") : null,
+      phase: v.phase,
+      carry: v.carry,
+      home: v.home >= 0,
+      kin: s.villagers.filter((o) => o.family === v.family && o.phase !== "leave").length,
+      arrived: s.arrivals[v.family],
+      following: this.following,
     };
   }
 
@@ -424,10 +601,13 @@ export class Game {
   }
 
   rewind(years: number): void {
+    const erased = fadedQuests(this.island, this.sim.state, QUESTS).filter((q) => questProgress(this.island, this.sim.state, q).erased !== undefined);
     if (!this.sim.rewind(years)) {
       this.hooks.play("deny");
       return;
     }
+    this.discover("rewind");
+    if (erased.some((q) => questProgress(this.island, this.sim.state, q).erased === undefined)) this.discover("paradox");
     this.hooks.play("rewind");
     this.rewindOpen = false;
     this.menu = null;
@@ -449,7 +629,7 @@ export class Game {
     this.meta.chrono += l.chrono;
     this.meta.bestLegacy = Math.max(this.meta.bestLegacy, l.score);
     this.meta.runs += 1;
-    this.end = { legacy: l, year: this.sim.year, reason, best };
+    this.end = { legacy: l, year: this.sim.year, reason, best, discovered: [...this.discovered] };
     this.menu = null;
     this.rewindOpen = false;
     this.hooks.play(reason === "finished" ? "fanfare" : "leave");
@@ -500,6 +680,10 @@ export class Game {
     this.acc = 0;
     this.speed = DEFAULT_SPEED;
     this.hintCache.key = "";
+    this.discovered = [];
+    this.villager = -1;
+    this.following = false;
+    this.chronicleOpen = false;
     this.hooks.playing(true);
     this.save();
     this.publish();
@@ -512,16 +696,33 @@ export class Game {
     this.publish();
   }
 
-  /** Glow on the land the next flood will reach, in the last years before it comes. */
-  floodGlow(): Float32Array | null {
+  /** The disaster that comes within the warning years (the nearest first), if any. */
+  danger(): { kind: Disaster; year: number } | null {
     const s = this.sim.state;
     const year = yearOf(s);
-    const next = this.island.def.floodYears.find((y) => y >= year);
-    if (next === undefined || next - year > FLOOD_WARNING_YEARS || (next === year && s.flood?.struck)) return null;
-    const key = `${year}|${s.buildings.length}|${s.buildings.filter((b) => b.built).length}`;
+    let best: { kind: Disaster; year: number } | null = null;
+    for (const kind of DISASTERS) {
+      const next = disasterYears(this.island, kind).find((y) => y >= year && lossesOf(s, kind, y) === undefined);
+      if (next === undefined || next - year > BALANCE.warnYears) continue;
+      if (!best || next < best.year) best = { kind, year: next };
+    }
+    return best;
+  }
+
+  /** Glow on the land the coming disaster would strike, in the last years before it comes. */
+  floodGlow(): Float32Array | null {
+    const d = this.danger();
+    if (!d) return null;
+    const s = this.sim.state;
+    const key = `${d.kind}|${yearOf(s)}|${s.buildings.length}|${s.buildings.filter((b) => b.built).length}|${s.tick >> 3}`;
     if (key !== this.glowCache.key) {
       const g = new Float32Array(this.island.grid.size);
-      for (const tile of floodTiles(this.island, s)) g[tile] = FLOOD_GLOW;
+      let tiles: number[];
+      if (d.kind === "flood") tiles = floodTiles(this.island, s);
+      else if (d.kind === "storm") tiles = stormTiles(this.island, s);
+      else if (d.kind === "fire") tiles = s.buildings.filter((b) => fireRisk(this.island, s, b)).map((b) => b.tile);
+      else tiles = s.buildings.filter((b) => blightRisk(this.island, s, b)).map((b) => b.tile);
+      for (const tile of tiles) g[tile] = GLOW;
       this.glowCache = { key, glow: g };
     }
     return this.glowCache.glow;
@@ -530,6 +731,14 @@ export class Game {
   /** Test hook: a good spot for a building. */
   suggest(kind: string): number {
     return kind in BUILDINGS ? suggestSite(this.island, this.sim.state, kind as BuildingKind) : -1;
+  }
+
+  /** Test hook: add resources and (optionally) jump to an era, to reach late content quickly. */
+  grant(res: Partial<Record<string, number>>, era?: number): void {
+    const s = this.sim.state;
+    for (const [k, n] of Object.entries(res)) if (k in s.resources && typeof n === "number") s.resources[k as Resource] += n;
+    if (era !== undefined) s.era = Math.max(s.era, Math.min(BALANCE.eras.length - 1, era));
+    this.publish();
   }
 
   /** Test hook: run the sim forward without rendering. */
@@ -554,6 +763,19 @@ export class Game {
   // -------------------------------------------------------------------------------------------
   // The view
 
+  /**
+   * Families of letter-writers who arrived after `year`: rewinding before their arrival may mean
+   * they never come (newcomers depend on the village), and their letters vanish with them.
+   */
+  private paradoxRisk(year: number): string[] {
+    const s = this.sim.state;
+    const writers = new Set(QUESTS.filter((q) => !s.questsDone.includes(q.id)).map((q) => q.from.family));
+    return Object.entries(s.arrivals)
+      .filter(([fam, y]) => y > year && writers.has(fam))
+      .map(([fam]) => fam)
+      .sort();
+  }
+
   private makeView(): GameView {
     const sim = this.sim;
     const s = sim.state;
@@ -561,15 +783,17 @@ export class Game {
     const folk = s.villagers.filter((v) => v.phase !== "leave");
     const idle = folk.filter((v) => v.age >= BALANCE.villagers.workAge && v.job < 0).length;
     const harsh = this.island.harshWinters.has(year);
-    const factor = harsh ? BALANCE.economy.harshWinterFactor : 1;
+    const factor = (harsh ? BALANCE.economy.harshWinterFactor : 1) * (1 - s.mods.hardy);
     const homes = new Set(folk.map((v) => v.home).filter((h) => h >= 0)).size;
-    const foresight = s.mods.foresight;
+    const sight = foresight(s);
     const marks: Mark[] = [];
-    for (const y of this.island.def.floodYears) {
-      const losses = s.floodLosses[String(y)];
-      marks.push({ year: y, kind: "flood", known: y <= year + foresight, ...(losses !== undefined ? { losses } : {}) });
+    for (const kind of DISASTERS) {
+      for (const y of disasterYears(this.island, kind)) {
+        const losses = lossesOf(s, kind, y);
+        marks.push({ year: y, kind, known: y <= year + sight, ...(losses !== undefined ? { losses } : {}) });
+      }
     }
-    for (const y of this.island.def.harshWinters) marks.push({ year: y, kind: "winter", known: y <= year + foresight });
+    for (const y of this.island.def.harshWinters) marks.push({ year: y, kind: "winter", known: y <= year + sight });
     const badges: Badge[] = [];
     for (const b of s.buildings) {
       if (b.kind === "dock") continue;
@@ -587,23 +811,32 @@ export class Game {
       storage: storage(s),
       people: people(s),
       idle,
-      beds: s.buildings.filter((b) => b.kind === "house" && b.built && b.ruin === 0).length * BUILDINGS.house.residents,
+      beds: s.buildings.filter((b) => b.kind === "house" && b.built && b.ruin === 0).reduce((n, b) => n + houseBeds(b), 0),
       happiness: Math.round(s.happiness),
       charges: sim.charges,
       speed: this.speed,
       menu: this.menu,
       hint,
       letters: activeQuests(this.island, s, QUESTS).map((def) => ({ def, progress: questProgress(this.island, s, def) })),
-      faded: fadedQuests(this.island, s, QUESTS),
-      winter: { food: folk.length * BALANCE.economy.foodPerPerson * factor, wood: homes * BALANCE.economy.woodPerHouse * factor, harsh },
+      faded: fadedQuests(this.island, s, QUESTS).map((def) => ({ def, progress: questProgress(this.island, s, def) })),
+      winter: { food: Math.ceil(folk.length * BALANCE.economy.foodPerPerson * factor), wood: Math.ceil(homes * BALANCE.economy.woodPerHouse * factor), harsh },
       marks,
-      foresight,
+      foresight: sight,
       badges,
       toasts: this.toasts,
       pops: this.pops,
       banner: this.banner,
       rewindOpen: this.rewindOpen,
-      rewindTargets: BALANCE.timeline.rewindYears.map((years) => ({ years, year: sim.rewindTarget(years) })),
+      rewindTargets: BALANCE.timeline.rewindYears.map((years) => {
+        const to = sim.rewindTarget(years);
+        return { years, year: to, risk: this.paradoxRisk(to) };
+      }),
+      tab: this.tab,
+      nextEra: eraProgress(s, s.era + 1),
+      villager: this.villagerView(),
+      chronicleOpen: this.chronicleOpen,
+      speedBonus: workSpeed(s),
+      danger: this.danger()?.kind ?? null,
       rewinding: this.clock < this.rewindUntil,
       rewindNudge: this.clock < this.nudgeUntil && sim.canRewind(),
       end: this.end,

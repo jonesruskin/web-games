@@ -21,6 +21,7 @@ const REWIND_ALLOWANCE_YEARS = 100;
 
 /** Wraps a Sim so every step also lets the bot react to what happened (rewinds). */
 class Played implements HeadlessSim {
+  rewinds = 0;
   constructor(
     readonly sim: Sim,
     private readonly style: BotStyle,
@@ -30,7 +31,7 @@ class Played implements HeadlessSim {
   }
   step(): void {
     this.sim.step();
-    reactToEvents(this.sim, this.style, this.sim.drain());
+    if (reactToEvents(this.sim, this.style, this.sim.drain())) this.rewinds++;
   }
 }
 
@@ -38,6 +39,9 @@ export const MILESTONES = [
   { id: "house", label: "First house built", target: 0.5, targetText: "< 1 min" },
   { id: "village", label: "Village era", target: 3, targetText: "~3 min" },
   { id: "people20", label: "20 villagers", target: 6, targetText: "~6 min" },
+  { id: "town", label: "Town era", target: 6, targetText: "~6 min" },
+  { id: "city", label: "City era", target: 9, targetText: "~9 min" },
+  { id: "wonder", label: "Great Orrery built", target: 12, targetText: "~12 min" },
   { id: "y2100", label: "Reached 2100", target: 13.4, targetText: "13.4 min" },
 ] as const;
 
@@ -46,9 +50,19 @@ export const METRICS = [
   { id: "chrono", label: "Chrono earned" },
   { id: "people", label: "Villagers at the end" },
   { id: "floodLosses", label: "Buildings lost to floods" },
+  { id: "stormLosses", label: "Buildings lost to storms" },
+  { id: "fireLosses", label: "Buildings lost to fires" },
+  { id: "blightLosses", label: "Harvests lost to blight" },
+  { id: "rewinds", label: "Rewinds used" },
   { id: "departures", label: "Families that left" },
   { id: "finished", label: "Finished the run (1/0)" },
 ] as const;
+
+function lost(losses: Readonly<Record<string, number>>, kind: string): number {
+  let n = 0;
+  for (const [key, v] of Object.entries(losses)) if (key.startsWith(`${kind}:`)) n += v;
+  return n;
+}
 
 export function playOne(seed: number, style: BotStyle): PlayerResult {
   const played = new Played(new Sim(island, BASE_MODS, seed), style);
@@ -65,6 +79,9 @@ export function playOne(seed: number, style: BotStyle): PlayerResult {
         { id: "house", reached: (p) => builtCount(p.sim.state, "house") > 0 },
         { id: "village", reached: (p) => p.sim.state.era >= 2 },
         { id: "people20", reached: (p) => people(p.sim.state) >= 20 },
+        { id: "town", reached: (p) => p.sim.state.era >= 3 },
+        { id: "city", reached: (p) => p.sim.state.era >= 4 },
+        { id: "wonder", reached: (p) => builtCount(p.sim.state, "wonder") > 0 },
         { id: "y2100", reached: (p) => p.sim.state.ended === "finished" },
       ],
       metrics: (p) => {
@@ -74,7 +91,11 @@ export function playOne(seed: number, style: BotStyle): PlayerResult {
           legacy: l.score,
           chrono: l.chrono,
           people: people(s),
-          floodLosses: Object.values(s.floodLosses).reduce((a, b) => a + b, 0),
+          floodLosses: lost(s.losses, "flood"),
+          stormLosses: lost(s.losses, "storm"),
+          fireLosses: lost(s.losses, "fire"),
+          blightLosses: lost(s.losses, "blight"),
+          rewinds: p.rewinds,
           departures: Object.values(s.departures).reduce((a, b) => a + b.length, 0),
           finished: s.ended === "finished" ? 1 : 0,
         };

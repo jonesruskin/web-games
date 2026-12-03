@@ -16,6 +16,12 @@ export const UPGRADES: readonly UpgradeDef[] = [
   { id: "sight", costs: [25, 60], per: { foresight: 15 } },
   { id: "thumb", costs: [15, 40, 80], per: { growth: 0.25, farm: 0.15 } },
   { id: "shores", costs: [20, 50], per: { arrival: 0.15 } },
+  { id: "builders", costs: [18, 45, 90], per: { build: 0.2 } },
+  { id: "cellars", costs: [15, 40], per: { storage: 40 } },
+  { id: "hardy", costs: [20, 50, 100], per: { hardy: 0.12 } },
+  { id: "tinker", costs: [25, 60], per: { startTools: 6 } },
+  { id: "trade", costs: [30, 70], per: { trade: 0.5 } },
+  { id: "brigade", costs: [25, 60], per: { wellReach: 1 } },
 ];
 
 export const BASE_MODS: RunMods = {
@@ -27,6 +33,12 @@ export const BASE_MODS: RunMods = {
   startWood: 0,
   startFood: 0,
   arrival: 0,
+  build: 1,
+  storage: 0,
+  hardy: 0,
+  startTools: 0,
+  trade: 1,
+  wellReach: 0,
 };
 
 /** The run bonuses for a set of upgrade levels. */

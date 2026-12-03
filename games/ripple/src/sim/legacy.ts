@@ -7,6 +7,7 @@ export interface Legacy {
   readonly families: number;
   readonly quests: number;
   readonly finished: boolean;
+  readonly wonder: boolean;
   readonly score: number;
   /** Chrono energy sent back to the past: from the score, plus what letters earned. */
   readonly chrono: number;
@@ -20,6 +21,7 @@ export function legacy(state: SimState): Legacy {
   const families = familiesPresent(state).length;
   const quests = state.questsDone.length;
   const finished = state.ended === "finished";
-  const score = folk * L.perPerson + buildings * L.perBuilding + families * L.perFamily + quests * L.perQuest + (finished ? L.finished : 0);
-  return { people: folk, buildings, families, quests, finished, score, chrono: Math.floor(score / L.pointsPerChrono) + state.questChrono };
+  const wonder = state.buildings.some((b) => b.kind === "wonder" && b.built && b.ruin === 0);
+  const score = folk * L.perPerson + buildings * L.perBuilding + families * L.perFamily + quests * L.perQuest + (finished ? L.finished : 0) + (wonder ? L.wonder : 0);
+  return { people: folk, buildings, families, quests, finished, wonder, score, chrono: Math.floor(score / L.pointsPerChrono) + state.questChrono };
 }
