@@ -9,6 +9,7 @@ import { Simulation } from "./sim/simulation";
 import { tickAtYear } from "./sim/time";
 import type { UiState } from "./ui/App";
 import { App } from "./ui/App";
+import { BeatTimer } from "./ui/beat-timer";
 import { INTRO_LINES } from "./ui/Intro";
 import { Store } from "./ui/store";
 import "./ui/styles.css";
@@ -65,14 +66,16 @@ async function main(): Promise<void> {
   const patch = (p: Partial<UiState>) => ui.set({ ...ui.value, ...p });
 
   let scene: ShelterScene | null = null;
-  let introTimer = 0;
-  let hintTimer = 0;
+  // Story captions and the first hint count rendered time (see the frame loop), so a slow
+  // start-up or a hidden tab never lets a beat expire before the player has seen it.
+  const introTimer = new BeatTimer();
+  const hintTimer = new BeatTimer();
   const showHint = () => {
     patch({ hint: FIRST_HINT });
-    hintTimer = window.setTimeout(() => patch({ hint: null }), BALANCE.opening.beatAutoAdvanceSeconds * MS_PER_SECOND * 2);
+    hintTimer.start(BALANCE.opening.beatAutoAdvanceSeconds * 2);
   };
   const advanceIntro = () => {
-    window.clearTimeout(introTimer);
+    introTimer.stop();
     const next = ui.value.introStep + 1;
     if (next >= INTRO_LINES.length) {
       patch({ introStep: -1 });
@@ -82,14 +85,14 @@ async function main(): Promise<void> {
     patch({ introStep: next });
     const last = next === INTRO_LINES.length - 1;
     if (last) scene?.slamDoor();
-    introTimer = window.setTimeout(advanceIntro, (last ? BALANCE.opening.finalCaptionSeconds : BALANCE.opening.captionSeconds) * MS_PER_SECOND);
+    introTimer.start(last ? BALANCE.opening.finalCaptionSeconds : BALANCE.opening.captionSeconds);
   };
-  if (playIntro) introTimer = window.setTimeout(advanceIntro, BALANCE.opening.captionSeconds * MS_PER_SECOND);
+  if (playIntro) introTimer.start(BALANCE.opening.captionSeconds);
 
   const select = (id: string | null) => {
     if (ui.value.introStep >= 0) return;
     if (id) {
-      window.clearTimeout(hintTimer);
+      hintTimer.stop();
       patch({ selected: id, hint: null });
     } else patch({ selected: null });
   };
@@ -139,6 +142,8 @@ async function main(): Promise<void> {
     const dt = Math.min((now - last) / MS_PER_SECOND, BALANCE.time.maxFrameSeconds);
     const steps = clock.advance((now - last) / MS_PER_SECOND, () => sim.step());
     last = now;
+    if (introTimer.advance(dt)) advanceIntro();
+    if (hintTimer.advance(dt)) patch({ hint: null });
     if (steps > 0) snapshots.set(sim.snapshot());
     scene?.frame(dt, snapshots.value, ui.value.selected, ui.value.hint);
     requestAnimationFrame(frame);

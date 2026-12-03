@@ -2,6 +2,12 @@
 
 Newest entry first.
 
+## 0.3.1 — Opening timing fix (2026-12-03)
+
+- The cold-open captions and the first hint now count rendered time instead of wall-clock time. On a slow device (or CI's software renderer at 1920×1080) the first caption used to run out while the shelter was still loading, so it was never seen. A hidden tab now also pauses the cold open.
+- While the opening hint points at Mira she stands still, so the "tap Mira" beat (GDD Section 3, 0:15) is a target the player can catch. She walks again once tapped, or after the 12-second hint.
+- This fixes the 1920×1080 screenshot tests that failed on CI: both read the screen and then acted on it after it had already moved on.
+
 ## 0.3.0 — M1 Simulation and harness (2026-12-02)
 
 - The game's engine: resources, power, morale, shortages and illness, ageing and passing, pairing and births, building, digging, upgrades, festivals and a core expedition loop. All of it is pure, deterministic code with every number in `balance.ts`.

@@ -564,7 +564,7 @@ export class ShelterScene {
 
     this.animateRoomFx();
     this.drawDoor();
-    this.moveWalkers(dt);
+    this.moveWalkers(dt, hint);
 
     // Selection and hint markers.
     const m = this.marks;
@@ -701,12 +701,13 @@ export class ShelterScene {
     }
   }
 
-  private moveWalkers(dt: number): void {
+  /** The founder the opening hint points at stands still, so the player can catch them (GDD Section 3, 0:15). */
+  private moveWalkers(dt: number, hint: string | null): void {
     const L = this.layout;
     for (const w of this.walkers) {
       w.phase += dt;
       let moving = false;
-      if (!w.still) {
+      if (!w.still && w.founder.id !== hint) {
         if (w.pause > 0) w.pause -= dt;
         else {
           const dir = Math.sign(w.target - w.x);
