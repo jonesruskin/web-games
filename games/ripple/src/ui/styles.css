@@ -62,7 +62,7 @@ button.primary { background: var(--gold); color: #2a2111; border-color: transpar
   display: flex; align-items: center; gap: 12px; padding: 0 12px;
   background: var(--panel); border: 1px solid var(--panel-edge); border-radius: 16px;
 }
-.year { font-size: 28px; font-weight: 800; font-variant-numeric: tabular-nums; width: 3.2ch; text-align: center; color: var(--gold); }
+.year { flex: none; font-size: 28px; font-weight: 800; font-variant-numeric: tabular-nums; min-width: 4.4ch; white-space: nowrap; text-align: center; color: var(--gold); }
 .track-wrap { position: relative; flex: 1; min-width: 0; height: 56px; }
 .track { position: absolute; left: 0; right: 0; top: 10px; width: 100%; height: 30px; margin: 0; accent-color: var(--gold); cursor: pointer; }
 .track:disabled { cursor: default; }
