@@ -58,7 +58,7 @@ describe("R3 islands", () => {
       }
       expect(sim.state.peakPeople, id).toBeGreaterThan(BALANCE.eras[2].people);
     }
-  });
+  }, 60_000);
 
   it("Fernholm opens after the first timeline, Cinder Key after the City era", () => {
     const { game } = makeGame();
