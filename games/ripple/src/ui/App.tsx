@@ -597,7 +597,7 @@ function VillagerCard({ game, t, v }: Props & { v: GameView }) {
         <button class={p.following ? "primary" : "secondary"} onClick={() => game.toggleFollow()} data-testid="follow">
           {t(p.following ? "villager.stopFollow" : "villager.follow")}
         </button>
-        <button class="secondary" onClick={() => game.closeVillager()} aria-label={t("button.close")}>
+        <button class="secondary vc-close" onClick={() => game.closeVillager()} aria-label={t("button.close")}>
           ✕
         </button>
       </div>
