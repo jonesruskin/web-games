@@ -15,7 +15,7 @@ jobs:
   check:
     name: Typecheck, lint, test, build
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
 
@@ -60,6 +60,17 @@ jobs:
           test "$size" -lt 5000000
           test "$files" -lt 1500
 
+      - name: Build Ripple
+        run: pnpm --filter ripple build
+
+      - name: Check Ripple bundle size (budget 5 MB initial download)
+        run: |
+          size=$(du -sb games/ripple/dist | cut -f1)
+          files=$(find games/ripple/dist -type f | wc -l)
+          echo "Ripple build: $size bytes in $files files"
+          test "$size" -lt 5000000
+          test "$files" -lt 1500
+
       - name: Install Playwright browser
         run: pnpm --filter surface-day exec playwright install --with-deps chromium
 
@@ -75,6 +86,26 @@ jobs:
           path: games/surface-day/dist/
           if-no-files-found: error
           retention-days: 30
+
+      - name: Upload Ripple build (CrazyGames upload zip)
+        uses: actions/upload-artifact@v4
+        with:
+          name: ripple-build
+          path: games/ripple/dist/
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload Ripple screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ripple-screenshots
+          path: |
+            games/ripple/tests/screenshots/output/
+            games/ripple/playwright-report/
+            games/ripple/test-results/
+          if-no-files-found: ignore
+          retention-days: 14
 
       - name: Upload screenshots
         if: always()

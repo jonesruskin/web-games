@@ -1,0 +1,146 @@
+{
+  "grass_diff.jpg": {
+    "asset": "leafy_grass",
+    "map": "Diffuse",
+    "url": "https://polyhaven.com/a/leafy_grass",
+    "license": "CC0"
+  },
+  "grass_nor.jpg": {
+    "asset": "leafy_grass",
+    "map": "nor_gl",
+    "url": "https://polyhaven.com/a/leafy_grass",
+    "license": "CC0"
+  },
+  "sand_diff.jpg": {
+    "asset": "coast_sand_01",
+    "map": "Diffuse",
+    "url": "https://polyhaven.com/a/coast_sand_01",
+    "license": "CC0"
+  },
+  "sand_nor.jpg": {
+    "asset": "coast_sand_01",
+    "map": "nor_gl",
+    "url": "https://polyhaven.com/a/coast_sand_01",
+    "license": "CC0"
+  },
+  "rock_diff.jpg": {
+    "asset": "aerial_rocks_02",
+    "map": "Diffuse",
+    "url": "https://polyhaven.com/a/aerial_rocks_02",
+    "license": "CC0"
+  },
+  "rock_nor.jpg": {
+    "asset": "aerial_rocks_02",
+    "map": "nor_gl",
+    "url": "https://polyhaven.com/a/aerial_rocks_02",
+    "license": "CC0"
+  },
+  "soil_diff.jpg": {
+    "asset": "farm_soil",
+    "map": "Diffuse",
+    "url": "https://polyhaven.com/a/farm_soil",
+    "license": "CC0"
+  },
+  "soil_nor.jpg": {
+    "asset": "farm_soil",
+    "map": "nor_gl",
+    "url": "https://polyhaven.com/a/farm_soil",
+    "license": "CC0"
+  },
+  "forestfloor_diff.jpg": {
+    "asset": "brown_mud_leaves_01",
+    "map": "Diffuse",
+    "url": "https://polyhaven.com/a/brown_mud_leaves_01",
+    "license": "CC0"
+  },
+  "forestfloor_nor.jpg": {
+    "asset": "brown_mud_leaves_01",
+    "map": "nor_gl",
+    "url": "https://polyhaven.com/a/brown_mud_leaves_01",
+    "license": "CC0"
+  },
+  "roof_diff.jpg": {
+    "asset": "clay_roof_tiles_02",
+    "map": "Diffuse",
+    "url": "https://polyhaven.com/a/clay_roof_tiles_02",
+    "license": "CC0"
+  },
+  "roof_nor.jpg": {
+    "asset": "clay_roof_tiles_02",
+    "map": "nor_gl",
+    "url": "https://polyhaven.com/a/clay_roof_tiles_02",
+    "license": "CC0"
+  },
+  "thatch_diff.jpg": {
+    "asset": "thatch_roof_angled",
+    "map": "Diffuse",
+    "url": "https://polyhaven.com/a/thatch_roof_angled",
+    "license": "CC0"
+  },
+  "thatch_nor.jpg": {
+    "asset": "thatch_roof_angled",
+    "map": "nor_gl",
+    "url": "https://polyhaven.com/a/thatch_roof_angled",
+    "license": "CC0"
+  },
+  "plaster_diff.jpg": {
+    "asset": "painted_plaster_wall",
+    "map": "Diffuse",
+    "url": "https://polyhaven.com/a/painted_plaster_wall",
+    "license": "CC0"
+  },
+  "plaster_nor.jpg": {
+    "asset": "painted_plaster_wall",
+    "map": "nor_gl",
+    "url": "https://polyhaven.com/a/painted_plaster_wall",
+    "license": "CC0"
+  },
+  "stone_diff.jpg": {
+    "asset": "old_stone_wall",
+    "map": "Diffuse",
+    "url": "https://polyhaven.com/a/old_stone_wall",
+    "license": "CC0"
+  },
+  "stone_nor.jpg": {
+    "asset": "old_stone_wall",
+    "map": "nor_gl",
+    "url": "https://polyhaven.com/a/old_stone_wall",
+    "license": "CC0"
+  },
+  "planks_diff.jpg": {
+    "asset": "brown_planks_03",
+    "map": "Diffuse",
+    "url": "https://polyhaven.com/a/brown_planks_03",
+    "license": "CC0"
+  },
+  "planks_nor.jpg": {
+    "asset": "brown_planks_03",
+    "map": "nor_gl",
+    "url": "https://polyhaven.com/a/brown_planks_03",
+    "license": "CC0"
+  },
+  "bark_diff.jpg": {
+    "asset": "bark_brown_02",
+    "map": "Diffuse",
+    "url": "https://polyhaven.com/a/bark_brown_02",
+    "license": "CC0"
+  },
+  "bark_nor.jpg": {
+    "asset": "bark_brown_02",
+    "map": "nor_gl",
+    "url": "https://polyhaven.com/a/bark_brown_02",
+    "license": "CC0"
+  },
+  "needles_diff.jpg": {
+    "asset": "fir_tree_01",
+    "map": "twig_diff",
+    "url": "https://polyhaven.com/a/fir_tree_01",
+    "license": "CC0"
+  },
+  "needles_alpha.jpg": {
+    "asset": "fir_tree_01",
+    "map": "twig_alpha",
+    "url": "https://polyhaven.com/a/fir_tree_01",
+    "license": "CC0"
+  }
+}
