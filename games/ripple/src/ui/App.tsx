@@ -841,10 +841,12 @@ function EndScreen({ game, t, v }: Props & { v: GameView }) {
         </button>
         <Shop game={game} t={t} v={v} />
         <h3 class="end-next">{t("end.next")}</h3>
-        <button class="primary big" disabled={v.adBusy} onClick={() => void game.newRun()} data-testid="new-run">
-          {t("end.newRun", { island: t(`island.${v.island}`) })}
-        </button>
         <IslandPicker game={game} t={t} v={v} />
+        <div class="end-cta">
+          <button class="primary big" disabled={v.adBusy} onClick={() => void game.newRun()} data-testid="new-run">
+            {t("end.newRun", { island: t(`island.${v.island}`) })}
+          </button>
+        </div>
       </div>
     </div>
   );

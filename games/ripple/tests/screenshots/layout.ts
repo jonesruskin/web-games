@@ -34,6 +34,20 @@ export function collectTextBoxes(page: Page): Promise<TextBox[]> {
       range.setEndAfter(last);
       const r = range.getBoundingClientRect();
       if (r.width === 0 || r.height === 0) continue;
+      // Skip text scrolled out of view inside a scrolling panel: the player scrolls to it.
+      let hiddenByScroll = false;
+      for (let p = el.parentElement; p; p = p.parentElement) {
+        const ps = getComputedStyle(p);
+        if (!/(auto|scroll)/.test(ps.overflowY)) continue;
+        const pr = p.getBoundingClientRect();
+        if (r.top < pr.top - 1 || r.bottom > pr.bottom + 1) hiddenByScroll = true;
+      }
+      if (hiddenByScroll) continue;
+      // Skip text covered by something in front of it (an open dialog, a pinned button).
+      const top = document.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2);
+      // (Only UI counts: HUD panels let clicks through to the 3D scene, which elementFromPoint reports.)
+      const ui = document.getElementById("ui");
+      if (top && ui?.contains(top) && top !== el && !el.contains(top) && !top.contains(el)) continue;
       const clipped = el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1;
       boxes.push({
         text: ownText,
