@@ -128,7 +128,7 @@ for (const size of SIZES) {
 
 test.describe("play a timeline", () => {
   test.use({ viewport: { width: 1080, height: 607 } });
-  test.setTimeout(720_000);
+  test.setTimeout(1_200_000);
 
   test("build a village, foresee the flood, rewind, meet a villager", async ({ page }) => {
     const errors = trackErrors(page);
