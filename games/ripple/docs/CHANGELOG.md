@@ -8,7 +8,7 @@ Newest first.
 - Weak GPUs also get a smaller shadow map once resolution is at its floor.
 - R3 polish: the tutorial plot takes taps before villagers; the end card pins "New timeline";
   Fernholm's river meanders; toasts show proper text; the villager card's close button is 44 px.
-- The play-through is split in two; on CI they run in parallel and the job limit is 60 minutes.
+- The play-through is split in two; on CI the city half runs as its own job on a separate runner.
 
 ## R3 — retention: islands, the daily island, achievements, rewarded ads (2026-12-03)
 

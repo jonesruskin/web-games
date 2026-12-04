@@ -76,6 +76,9 @@ jobs:
 
       - name: Screenshot tests (800x450, 1080x607, 1920x1080)
         run: pnpm test:e2e
+        env:
+          # Ripple's city play-through runs in the ripple-city job below, on its own runner.
+          RIPPLE_E2E_PART: main
 
       # GitHub always delivers artifacts as a .zip. This one contains index.html at its
       # root, which is the layout CrazyGames expects for an HTML5 upload.
@@ -118,3 +121,42 @@ jobs:
             games/surface-day/test-results/
           if-no-files-found: ignore
           retention-days: 14
+
+  ripple-city:
+    # Software WebGL is slow: this long play-through gets a runner of its own, in parallel.
+    name: Ripple play-through (city, end screen, islands)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      - name: Install Playwright browser
+        run: pnpm --filter ripple exec playwright install --with-deps chromium
+
+      - name: City play-through
+        run: pnpm --filter ripple test:e2e
+        env:
+          RIPPLE_E2E_PART: city
+
+      - name: Upload screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ripple-city-screenshots
+          path: |
+            games/ripple/tests/screenshots/output/
+            games/ripple/playwright-report/
+            games/ripple/test-results/
+          if-no-files-found: ignore
+          retention-days: 14
+
