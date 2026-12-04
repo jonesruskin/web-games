@@ -2,6 +2,14 @@
 
 Newest first.
 
+## R4 (first pass): polish and performance (2026-12-04)
+
+- Finished buildings spring up; reaching an era swings the camera round the island.
+- Weak GPUs also get a smaller shadow map once resolution is at its floor.
+- R3 polish: the tutorial plot takes taps before villagers; the end card pins "New timeline";
+  Fernholm's river meanders; toasts show proper text; the villager card's close button is 44 px.
+- The play-through is split in two; on CI they run in parallel and the job limit is 60 minutes.
+
 ## R3 — retention: islands, the daily island, achievements, rewarded ads (2026-12-03)
 
 - Two new islands, Fernholm (gentle) and Cinder Key (harsh), with unlocks; letters now refer to an

@@ -97,6 +97,13 @@ const ZOOM_MAX = 1.25;
 const ZOOM_DEFAULT = 0.66;
 /** How far the view leans from the island centre towards the village. */
 const FOCUS_PULL = 0.7;
+/** A finished building springs up: how long (s) and how far it stretches. */
+const POP_SECONDS = 0.55;
+const POP_STRETCH = 0.22;
+/** Reaching a new era swings the camera round the island a little. */
+const ERA_SWING = 0.5;
+const ERA_ZOOM_DIP = 0.85;
+const ERA_DIP_SECONDS = 1.6;
 const PAN_SPEED = 0.0028;
 const KEY_PAN = 0.6;
 const DAMPING = 10;
@@ -122,6 +129,7 @@ const RING_POOL = 8;
 const DEG = Math.PI / 180;
 const MAX_PIXEL_RATIO = 1.75;
 const MIN_PIXEL_RATIO = 0.6;
+const LOW_SHADOW_MAP = 1024;
 /** Frames slower than this (seconds, smoothed) for a while lower the resolution. */
 const SLOW_FRAME = 1 / 40;
 const FAST_FRAME = 1 / 75;
@@ -202,6 +210,9 @@ export class IslandScene {
   /** Off for screenshots and tests, where frame times say nothing about a player's GPU. */
   adaptive = true;
   private frameAvg = 0;
+  /** The sun casts the shadows; weak GPUs get a smaller shadow map once resolution alone isn't enough. */
+  private sun: DirectionalLight | null = null;
+  private lowShadows = false;
   private slowFor = 0;
   private fastFor = 0;
   private bottomInset = 0;
@@ -263,6 +274,7 @@ export class IslandScene {
     sun.shadow.bias = -0.0004;
     sun.shadow.normalBias = 0.03;
     this.scene.add(sun, sun.target);
+    this.sun = sun;
     this.scene.add(new HemisphereLight(0xcfe6ff, 0x4d4130, 0.35));
 
     this.build();
@@ -272,6 +284,13 @@ export class IslandScene {
   }
 
   private readonly resizer = new ResizeObserver(() => this.resize());
+  /** Buildings seen finished, and when each one finished (for the pop). */
+  private readonly builtSeen = new Set<number>();
+  private readonly popAt = new Map<number, number>();
+  private seenInit = false;
+  private eraSeen = -1;
+  private eraDipUntil = 0;
+  private zoomBeforeDip = 0;
   /** The tutorial's suggested plot this frame, or -1. */
   private hintTile = -1;
   private onKey: ((e: KeyboardEvent) => void) | null = null;
@@ -838,6 +857,7 @@ export class IslandScene {
     }
     this.frameCamera();
 
+    this.watchMilestones(s);
     // A rewind moves time backwards: forget where everyone was.
     if (s.tick < this.lastTick) this.walkers.clear();
     const newTick = s.tick !== this.lastTick;
@@ -849,7 +869,7 @@ export class IslandScene {
     const slow = Math.floor(s.tick / BALANCE.time.ticksPerSecond);
     this.terrain.paint(s, view.glow, `${slow}|${sig}|${glowKey}`);
     const propKey = `${slow}|${sig}|${view.echoes.map((e) => e.tile).join(",")}`;
-    if (propKey !== this.propKey) {
+    if (propKey !== this.propKey || this.popAt.size > 0) {
       this.propKey = propKey;
       this.placeBuildings(view);
     }
@@ -874,6 +894,15 @@ export class IslandScene {
     this.fastFor = this.frameAvg < FAST_FRAME ? this.fastFor + dt : 0;
     const best = Math.min(window.devicePixelRatio, MAX_PIXEL_RATIO);
     let next = this.pixelRatio;
+    if (this.slowFor > QUALITY_PATIENCE && this.pixelRatio <= MIN_PIXEL_RATIO && !this.lowShadows && this.sun) {
+      // Resolution is already as low as it goes: halve the shadow map, once.
+      this.lowShadows = true;
+      this.slowFor = 0;
+      this.sun.shadow.mapSize.set(LOW_SHADOW_MAP, LOW_SHADOW_MAP);
+      this.sun.shadow.map?.dispose();
+      this.sun.shadow.map = null;
+      return;
+    }
     if (this.slowFor > QUALITY_PATIENCE && this.pixelRatio > MIN_PIXEL_RATIO) next = Math.max(MIN_PIXEL_RATIO, this.pixelRatio - 0.2);
     else if (this.fastFor > QUALITY_PATIENCE * 4 && this.pixelRatio < best) next = Math.min(best, this.pixelRatio + 0.1);
     if (next === this.pixelRatio) return;
@@ -938,6 +967,44 @@ export class IslandScene {
     for (const kit of Object.values(this.ghosts)) kit.end();
   }
 
+  /** Height scale of a finished building: a quick overshoot just after it finishes, then 1. */
+  private popScale(id: number): number {
+    const at = this.popAt.get(id);
+    if (at === undefined) return 1;
+    const u = (this.time - at) / POP_SECONDS;
+    if (u >= 1) {
+      this.popAt.delete(id);
+      return 1;
+    }
+    return 1 + POP_STRETCH * Math.sin(Math.PI * u) * (1 - u);
+  }
+
+  /** Note buildings that just finished (they pop) and eras just reached (the camera swings). */
+  private watchMilestones(s: SimState): void {
+    if (s.tick < this.lastTick) {
+      // A rewind: what is finished now was not "just" finished.
+      this.builtSeen.clear();
+      this.seenInit = false;
+    }
+    for (const b of s.buildings) {
+      if (!b.built || this.builtSeen.has(b.id)) continue;
+      this.builtSeen.add(b.id);
+      if (this.seenInit) this.popAt.set(b.id, this.time);
+    }
+    this.seenInit = true;
+    if (this.eraSeen >= 0 && s.era > this.eraSeen) {
+      this.goal.yaw += ERA_SWING;
+      if (this.eraDipUntil === 0) this.zoomBeforeDip = this.goal.zoom;
+      this.goal.zoom = clamp(this.zoomBeforeDip * ERA_ZOOM_DIP, ZOOM_MIN, ZOOM_MAX);
+      this.eraDipUntil = this.time + ERA_DIP_SECONDS;
+    }
+    this.eraSeen = s.era;
+    if (this.eraDipUntil > 0 && this.time > this.eraDipUntil) {
+      this.goal.zoom = this.zoomBeforeDip;
+      this.eraDipUntil = 0;
+    }
+  }
+
   private buildingYaw(kind: BuildingKind, i: number, an: Anchor): number {
     if (kind === "fisher" || kind === "dock" || kind === "harbour" || kind === "seawall") return this.seaYaw[i] ?? an.yaw;
     if (kind === "levee") return this.riverYaw[i] ?? an.yaw;
@@ -957,7 +1024,7 @@ export class IslandScene {
     }
     // Sites rise out of their scaffolding as the builders work.
     const p = b.built ? 1 : progress(b);
-    const rise = b.built ? 1 : 0.08 + 0.92 * smooth(p);
+    const rise = b.built ? this.popScale(b.id) : 0.08 + 0.92 * smooth(p);
     if (!b.built && b.kind !== "farm" && b.kind !== "levee" && b.kind !== "seawall") this.put(kits.scaffold, an.x, an.y, an.z, yaw, b.kind === "wonder" || b.kind === "lighthouse" || b.kind === "clocktower" ? 1.5 : 1);
     switch (b.kind) {
       case "dock":

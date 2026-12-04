@@ -9,7 +9,7 @@ wins. If the GDD is unclear, ask the owner. Read the root `CLAUDE.md` too.
 
 ## How we work
 
-- One milestone at a time (GDD Section 13: R1 → R4; M0 was the abandoned first design; R3 is current). Don't start the next until the owner has
+- One milestone at a time (GDD Section 13: R1 → R4; M0 was the abandoned first design; R4 (polish) is current). Don't start the next until the owner has
   playtested the current one and said go.
 - Each milestone has `docs/milestones/R<n>.md`: plan first, then what was built, deviations, known
   issues and exact playtest steps. Keep `docs/CHANGELOG.md`, newest first.

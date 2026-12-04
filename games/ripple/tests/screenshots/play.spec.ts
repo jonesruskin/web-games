@@ -128,9 +128,9 @@ for (const size of SIZES) {
 
 test.describe("play a timeline", () => {
   test.use({ viewport: { width: 1080, height: 607 } });
-  test.setTimeout(1_200_000);
+  test.setTimeout(720_000);
 
-  test("build a village, foresee the flood, rewind, reach the end, buy an upgrade", async ({ page }) => {
+  test("build a village, foresee the flood, rewind, meet a villager", async ({ page }) => {
     const errors = trackErrors(page);
     await openGame(page);
     for (const kind of ["house", "woodcutter", "farm"]) {
@@ -173,6 +173,15 @@ test.describe("play a timeline", () => {
     await page.screenshot({ path: join(OUTPUT, "play-villager.png") });
     await page.keyboard.press("Escape");
     await expect(page.getByTestId("villager-card")).toBeHidden();
+    expect(errors).toEqual([]);
+  });
+
+  test("raise a city, open the journal, reach the end, sail to Fernholm", async ({ page }) => {
+    const errors = trackErrors(page);
+    await openGame(page);
+    // A small village first (placed directly: the first test covers building by hand).
+    for (const kind of ["house", "woodcutter", "farm", "house"]) await page.evaluate((k) => window.__ripple?.place(k), kind);
+    await page.evaluate(() => window.__ripple?.skip(6));
 
     // The City era: the late buildings stand on the island (granted, so the test stays short).
     await page.evaluate(() => window.__ripple?.grant({ wood: 900, stone: 900, gold: 300, tools: 60, food: 300 }, 4));

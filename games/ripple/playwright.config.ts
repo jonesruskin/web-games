@@ -5,8 +5,9 @@ export default defineConfig({
   testDir: "tests/screenshots",
   outputDir: "test-results",
   fullyParallel: true,
-  // Headless browsers render WebGL in software: one test at a time, with headroom.
-  workers: 1,
+  // Headless browsers render WebGL in software. Locally one test at a time; CI runners have four
+  // cores, so the two halves of the play-through run side by side there.
+  workers: process.env.CI ? 2 : 1,
   timeout: process.env.CI ? 60_000 : 30_000,
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 1 : 0,
