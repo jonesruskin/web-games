@@ -7,6 +7,8 @@
  *   https://docs.crazygames.com/sdk/video-ads/   (requestAd, callbacks, error codes, hasAdblock)
  *   https://docs.crazygames.com/sdk/data/        (data module: localStorage-like, synchronous)
  *   https://docs.crazygames.com/sdk/user/        (systemInfo.locale, getUser, isUserAccountAvailable)
+ *   https://docs.crazygames.com/sdk/game/#room-data (isInstantMultiplayer, inviteParams, updateRoom, leftRoom,
+ *                                                  addJoinRoomListener/removeJoinRoomListener), checked 2026-12-05
  * Re-check these before every submission; the SDK changes.
  */
 
@@ -61,6 +63,13 @@ export interface CrazyGamesSdk {
     readonly settings: CrazyGamesSettings;
     addSettingsChangeListener(listener: (settings: CrazyGamesSettings) => void): void;
     removeSettingsChangeListener(listener: (settings: CrazyGamesSettings) => void): void;
+    /** Room data (multiplayer). Optional so an older SDK without them never crashes a game. */
+    readonly isInstantMultiplayer?: boolean;
+    readonly inviteParams?: Readonly<Record<string, string>> | null;
+    updateRoom?(info: { roomId?: string; isJoinable?: boolean; inviteParams?: Readonly<Record<string, string>> }): void;
+    leftRoom?(): void;
+    addJoinRoomListener?(listener: (inviteParams: Readonly<Record<string, string>>) => void): void;
+    removeJoinRoomListener?(listener: (inviteParams: Readonly<Record<string, string>>) => void): void;
   };
   readonly ad: {
     requestAd(type: CrazyGamesAdType, callbacks: CrazyGamesAdCallbacks): void;

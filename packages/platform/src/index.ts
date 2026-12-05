@@ -1,4 +1,4 @@
-export type { AdOutcome, AdRequestHooks, AdType, Platform, PlatformSettings, PlatformUser } from "./platform";
+export type { AdOutcome, AdRequestHooks, AdType, InviteParams, Platform, PlatformSettings, PlatformUser, RoomInfo } from "./platform";
 export { CrazyGamesPlatform } from "./crazygames";
 export { MockPlatform, type MockCall, type MockPlatformOptions } from "./mock";
 export { createPlatform, isLocalHost, loadCrazyGamesSdk, type CreatePlatformOptions } from "./create";

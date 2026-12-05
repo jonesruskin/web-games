@@ -18,6 +18,17 @@ export interface PlatformUser {
   readonly username: string;
 }
 
+/** Room data for multiplayer games (CrazyGames Join/Invite). Any combination of fields may be sent. */
+export interface RoomInfo {
+  /** Unique across regions, e.g. "eu-1a2b3c". */
+  readonly roomId?: string;
+  readonly isJoinable?: boolean;
+  /** Passed to friends who join through CrazyGames. */
+  readonly inviteParams?: Readonly<Record<string, string>>;
+}
+
+export type InviteParams = Readonly<Record<string, string>>;
+
 export interface PlatformSettings {
   readonly muteAudio: boolean;
 }
@@ -44,6 +55,17 @@ export interface Platform {
 
   requestAd(type: AdType, hooks?: AdRequestHooks): Promise<AdOutcome>;
   hasAdblock(): Promise<boolean>;
+
+  /** True when the portal launched the game for instant multiplayer (go straight into a room). */
+  readonly isInstantMultiplayer: boolean;
+  /** Invite parameters if the game was opened from an invite, else null. */
+  readonly inviteParams: InviteParams | null;
+  /** Tell the portal which room the player is in, and whether friends can join it. */
+  updateRoom(info: RoomInfo): void;
+  /** The player left their room. */
+  leftRoom(): void;
+  /** A friend's invite was accepted while the game is running. Returns an unsubscribe function. */
+  onJoinRoom(listener: (params: InviteParams) => void): () => void;
 
   /** Returns an unsubscribe function. */
   onSettingsChange(listener: (settings: PlatformSettings) => void): () => void;

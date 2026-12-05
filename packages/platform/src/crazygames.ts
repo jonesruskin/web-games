@@ -1,4 +1,4 @@
-import type { AdOutcome, AdRequestHooks, AdType, Platform, PlatformSettings, PlatformUser } from "./platform";
+import type { AdOutcome, AdRequestHooks, AdType, InviteParams, Platform, PlatformSettings, PlatformUser, RoomInfo } from "./platform";
 import type { CrazyGamesSdk, CrazyGamesSettings } from "./sdk-types";
 import type { KeyValueStorage } from "./storage";
 
@@ -136,6 +136,36 @@ export class CrazyGamesPlatform implements Platform {
     } catch {
       return false;
     }
+  }
+
+  get isInstantMultiplayer(): boolean {
+    try {
+      return this.sdk.game.isInstantMultiplayer === true;
+    } catch {
+      return false;
+    }
+  }
+
+  get inviteParams(): InviteParams | null {
+    try {
+      return this.sdk.game.inviteParams ?? null;
+    } catch {
+      return null;
+    }
+  }
+
+  updateRoom(info: RoomInfo): void {
+    safely("updateRoom", () => this.sdk.game.updateRoom?.(info));
+  }
+
+  leftRoom(): void {
+    safely("leftRoom", () => this.sdk.game.leftRoom?.());
+  }
+
+  onJoinRoom(listener: (params: InviteParams) => void): () => void {
+    const wrapped = (p: InviteParams) => listener(p ?? {});
+    safely("addJoinRoomListener", () => this.sdk.game.addJoinRoomListener?.(wrapped));
+    return () => safely("removeJoinRoomListener", () => this.sdk.game.removeJoinRoomListener?.(wrapped));
   }
 
   onSettingsChange(listener: (settings: PlatformSettings) => void): () => void {

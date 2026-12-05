@@ -1,4 +1,4 @@
-import type { AdOutcome, AdRequestHooks, AdType, Platform, PlatformSettings, PlatformUser } from "./platform";
+import type { AdOutcome, AdRequestHooks, AdType, InviteParams, Platform, PlatformSettings, PlatformUser, RoomInfo } from "./platform";
 import type { KeyValueStorage } from "./storage";
 import { MemoryStorage } from "./storage";
 
@@ -13,6 +13,8 @@ export interface MockPlatformOptions {
   readonly user?: PlatformUser | null;
   /** Log every platform call to the console. Default: false. */
   readonly verbose?: boolean;
+  readonly instantMultiplayer?: boolean;
+  readonly inviteParams?: InviteParams | null;
 }
 
 export type MockCall = { readonly name: string; readonly args: readonly unknown[] };
@@ -30,6 +32,11 @@ export class MockPlatform implements Platform {
   private readonly user: PlatformUser | null;
   private currentSettings: PlatformSettings;
   private readonly listeners = new Set<(s: PlatformSettings) => void>();
+  private readonly joinListeners = new Set<(p: InviteParams) => void>();
+  readonly isInstantMultiplayer: boolean;
+  readonly inviteParams: InviteParams | null;
+  /** The last room info sent, for tests. */
+  room: RoomInfo | null = null;
 
   constructor(options: MockPlatformOptions = {}) {
     this.storage = options.storage ?? new MemoryStorage();
@@ -39,6 +46,28 @@ export class MockPlatform implements Platform {
     this.verbose = options.verbose ?? false;
     this.user = options.user ?? null;
     this.currentSettings = { muteAudio: options.muteAudio ?? false };
+    this.isInstantMultiplayer = options.instantMultiplayer ?? false;
+    this.inviteParams = options.inviteParams ?? null;
+  }
+
+  updateRoom(info: RoomInfo): void {
+    this.record("updateRoom", info);
+    this.room = { ...this.room, ...info };
+  }
+
+  leftRoom(): void {
+    this.record("leftRoom");
+    this.room = null;
+  }
+
+  onJoinRoom(listener: (params: InviteParams) => void): () => void {
+    this.joinListeners.add(listener);
+    return () => this.joinListeners.delete(listener);
+  }
+
+  /** Test helper: pretend a friend's invite was accepted. */
+  simulateJoinRoom(params: InviteParams): void {
+    for (const l of this.joinListeners) l(params);
   }
 
   private record(name: string, ...args: unknown[]): void {
