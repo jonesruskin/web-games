@@ -19,6 +19,8 @@ const MIN_TEXT_PX_AT_800 = 14;
 const MIN_TAP_PX = 44;
 /** The software renderer on CI draws a frame in about a second: give the scene time to settle. */
 const SETTLE_MS = 2500;
+/** CI runners render software WebGL two to three times slower than a dev machine. */
+const SLOW = process.env.CI ? 2 : 1;
 
 function trackErrors(page: Page): string[] {
   const errors: string[] = [];
@@ -105,7 +107,7 @@ async function checkLayout(page: Page, width: number, height: number) {
 for (const size of SIZES) {
   test.describe(size.name, () => {
     test.use({ viewport: { width: size.width, height: size.height } });
-    test.setTimeout(180_000);
+    test.setTimeout(180_000 * SLOW);
 
     test("opens straight into play, readable, with the 3D island", async ({ page }) => {
       const errors = trackErrors(page);
@@ -128,7 +130,7 @@ for (const size of SIZES) {
 
 test.describe("play a timeline", () => {
   test.use({ viewport: { width: 1080, height: 607 } });
-  test.setTimeout(1_200_000);
+  test.setTimeout(1_200_000 * SLOW);
 
   test("build a village, foresee the flood, rewind, meet a villager", async ({ page }) => {
     const errors = trackErrors(page);

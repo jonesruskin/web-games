@@ -15,7 +15,7 @@ jobs:
   check:
     name: Typecheck, lint, test, build
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
 
@@ -75,10 +75,9 @@ jobs:
         run: pnpm --filter surface-day exec playwright install --with-deps chromium
 
       - name: Screenshot tests (800x450, 1080x607, 1920x1080)
-        run: pnpm test:e2e
-        env:
-          # Ripple's city play-through runs in the ripple-city job below, on its own runner.
-          RIPPLE_E2E_PART: main
+        # Ripple's 3D screenshot tests run in the ripple-e2e job below, on runners of their own:
+        # software WebGL is slow and would starve the other games' tests on a shared runner.
+        run: pnpm --filter surface-day test:e2e
 
       # GitHub always delivers artifacts as a .zip. This one contains index.html at its
       # root, which is the layout CrazyGames expects for an HTML5 upload.
@@ -98,18 +97,6 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-      - name: Upload Ripple screenshots
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: ripple-screenshots
-          path: |
-            games/ripple/tests/screenshots/output/
-            games/ripple/playwright-report/
-            games/ripple/test-results/
-          if-no-files-found: ignore
-          retention-days: 14
-
       - name: Upload screenshots
         if: always()
         uses: actions/upload-artifact@v4
@@ -122,11 +109,15 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
-  ripple-city:
-    # Software WebGL is slow: this long play-through gets a runner of its own, in parallel.
-    name: Ripple play-through (city, end screen, islands)
+  ripple-e2e:
+    # Software WebGL is slow: Ripple's screenshot tests get two runners of their own, in parallel.
+    name: Ripple screenshots and play-through (${{ matrix.part }})
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [main, city]
     steps:
       - uses: actions/checkout@v4
 
@@ -143,20 +134,19 @@ jobs:
       - name: Install Playwright browser
         run: pnpm --filter ripple exec playwright install --with-deps chromium
 
-      - name: City play-through
+      - name: Ripple screenshot tests (${{ matrix.part }})
         run: pnpm --filter ripple test:e2e
         env:
-          RIPPLE_E2E_PART: city
+          RIPPLE_E2E_PART: ${{ matrix.part }}
 
       - name: Upload screenshots
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: ripple-city-screenshots
+          name: ripple-screenshots-${{ matrix.part }}
           path: |
             games/ripple/tests/screenshots/output/
             games/ripple/playwright-report/
             games/ripple/test-results/
           if-no-files-found: ignore
           retention-days: 14
-
