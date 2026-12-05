@@ -13,6 +13,7 @@
     "lint": "eslint .",
     "test": "vitest run",
     "test:e2e": "playwright test --trace off",
+    "build:preview": "VITE_PLATFORM=mock vite build --outDir dist-preview",
     "build:server": "vite build --config server/vite.config.ts",
     "server": "vite build --config server/vite.config.ts && node server/dist/server.mjs",
     "sim": "vite build --config tools/vite.config.ts && node tools/dist/sim-report.mjs"
