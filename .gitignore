@@ -24,3 +24,6 @@ games/*/tests/screenshots/output/
 .env.*
 !.env.example
 dist-preview/
+server/dist/
+tools/dist/
+games/*/tools/out/

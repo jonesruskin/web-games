@@ -60,10 +60,34 @@ jobs:
           test "$size" -lt 5000000
           test "$files" -lt 1500
 
+      - name: Foldfront pacing report (3 headless bot matches)
+        run: |
+          mkdir -p games/foldfront/tools/out
+          pnpm --filter foldfront sim --matches 3 | tee games/foldfront/tools/out/pacing.txt
+
+      - name: Upload Foldfront pacing report
+        uses: actions/upload-artifact@v4
+        with:
+          name: foldfront-pacing-report
+          path: games/foldfront/tools/out/
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Build Foldfront (client and server)
+        run: |
+          pnpm --filter foldfront build
+          pnpm --filter foldfront build:server
+
+      - name: Check Foldfront bundle size (budget 1 MB)
+        run: |
+          size=$(du -sb games/foldfront/dist | cut -f1)
+          echo "Foldfront build: $size bytes"
+          test "$size" -lt 1000000
+
       - name: Install Playwright browser
         run: pnpm --filter surface-day exec playwright install --with-deps chromium
 
-      - name: Screenshot tests (800x450, 1080x607, 1920x1080)
+      - name: Screenshot and behaviour tests, every game (800x450, 1080x607, 1920x1080)
         run: pnpm test:e2e
 
       # GitHub always delivers artifacts as a .zip. This one contains index.html at its
@@ -75,6 +99,26 @@ jobs:
           path: games/surface-day/dist/
           if-no-files-found: error
           retention-days: 30
+
+      - name: Upload Foldfront build (CrazyGames upload zip)
+        uses: actions/upload-artifact@v4
+        with:
+          name: foldfront-build
+          path: games/foldfront/dist/
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload Foldfront screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: foldfront-screenshots
+          path: |
+            games/foldfront/tests/screenshots/output/
+            games/foldfront/playwright-report/
+            games/foldfront/test-results/
+          if-no-files-found: ignore
+          retention-days: 14
 
       - name: Upload screenshots
         if: always()

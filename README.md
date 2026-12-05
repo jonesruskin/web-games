@@ -16,6 +16,7 @@ Studio-wide rules are in [`CLAUDE.md`](CLAUDE.md). Each game has its own `CLAUDE
 ## Games
 
 - **Surface Day: Bunker Dynasty** — see the design document at [`games/surface-day/docs/GDD.md`](games/surface-day/docs/GDD.md).
+- **Foldfront.io**: a team multiplayer origami arena. See [`games/foldfront/docs/GDD.md`](games/foldfront/docs/GDD.md).
 
 ## Licence
 
